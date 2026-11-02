@@ -75,6 +75,31 @@ DATA.npa.rows.forEach(r=>{
   const cid = String(r[C.CUST_ID]);
   if(cid && !byCustId.has(cid)) byCustId.set(cid, r);
 });
+/* otsBookByAcct/otsBookByHelper/otsBookByCustId -- mirrors npadashboard.
+   alokmittal.net's own DATA.otsBook separation: a second copy of the book,
+   published in the SAME data/latest.json this portal already fetches
+   (DATA_ORIGIN below), that can run slightly AHEAD of DATA.npa above --
+   specifically, an account the Admin tracked via "Slippage During Current
+   Month" (2026-11-02: NPA upload cadence there moved to month-end only, so
+   a mid-month slipped account isn't in DATA.npa yet) is merged into
+   DATA.otsBook the moment the Admin uploads it, before it's officially in
+   DATA.npa at all. Search (runSearch()) and the Application Form
+   (otsAppFindAccount()/otsAppCustomerRows()) read these maps instead of
+   npaByAcct/npaByHelper/byCustId above so a just-slipped account is
+   findable here too -- this portal's own Dashboard/branch Outstanding
+   figures stay on DATA.npa.rows above, completely untouched either way.
+   DATA.otsBook may be absent on data cached from before this feature
+   shipped -- falls back to DATA.npa in that case, identical to today's
+   behaviour. */
+const otsBookByAcct = new Map();
+const otsBookByHelper = new Map();
+const otsBookByCustId = new Map();
+(DATA.otsBook || DATA.npa).rows.forEach(r=>{
+  if(r[C.ACCT_NO]!=='') otsBookByAcct.set(String(r[C.ACCT_NO]), r);
+  if(r[C.HELPER]!=='') otsBookByHelper.set(String(r[C.HELPER]), r);
+  const cid = String(r[C.CUST_ID]);
+  if(cid && !otsBookByCustId.has(cid)) otsBookByCustId.set(cid, r);
+});
 const oldOtsByAcct = new Map();
 DATA.oldots.rows.forEach(r=>{
   if(r[0]!=='' && !oldOtsByAcct.has(String(r[0]))) oldOtsByAcct.set(String(r[0]), {date:r[1], amount:r[2]});
@@ -604,9 +629,10 @@ let __otsAppPdfBusy = false;
 // alongside a real match.
 let __otsAppManualMode = false;
 function otsAppLockedRows(){
+  const rows = (DATA.otsBook || DATA.npa).rows;
   const solId = loggedInSolId();
-  if(!solId) return DATA.npa.rows;
-  return DATA.npa.rows.filter(r=>String(r[C.SOL_ID])===String(solId));
+  if(!solId) return rows;
+  return rows.filter(r=>String(r[C.SOL_ID])===String(solId));
 }
 function otsAppFindAccount(query){
   const q = String(query||'').trim().toLowerCase();
@@ -626,7 +652,7 @@ function otsAppFindAccount(query){
    otsAppLockedRows() already enforces for a single account. */
 function otsAppCustomerRows(custId){
   if(!custId) return [];
-  const rows = [1,2,3,4].map(n=>npaByHelper.get(custId+':'+n)).filter(Boolean);
+  const rows = [1,2,3,4].map(n=>otsBookByHelper.get(custId+':'+n)).filter(Boolean);
   const solId = loggedInSolId();
   return solId ? rows.filter(r=>String(r[C.SOL_ID])===String(solId)) : rows;
 }
@@ -680,7 +706,7 @@ function otsAppOpenFromNpaDetail(custId){
   // search path uses, falling back to the single-row lookup only if that
   // grouping somehow yields nothing.
   const grouped = otsAppCustomerRows(cid);
-  const rows = grouped.length ? grouped : (byCustId.has(cid) ? [byCustId.get(cid)] : []);
+  const rows = grouped.length ? grouped : (otsBookByCustId.has(cid) ? [otsBookByCustId.get(cid)] : []);
   switchView('otsapplication');
   otsAppWaitForViewActive('otsapplication', () => {
     if(!rows.length) return;
@@ -2550,8 +2576,20 @@ function slotFromRow(row){
     npaDate: row[C.NPA_DT]||'', osBalance: row[C.OUTBAL]===''?'':row[C.OUTBAL], uri: row[C.URI]===''?0:row[C.URI],
   };
 }
+// "Search & Settlement" (the editable OTS Calculator detail openDetail()
+// opens) has no nav entry in this portal and nothing calls switchView('search')
+// any more (see index.html's own comment on that commented-out nav button) --
+// so this, along with openDetail()/rememberBorrower() below, is dead code,
+// left exactly as it was. The one LIVE caller of lookupLoanSlot() is the
+// read-only NPA Particulars page (showNpaAccountDetail(), further down),
+// reached via Quick Search -- it falls back to otsBookByHelper only when a
+// customer has no linked slot in the plain NPA book at all (i.e. a
+// "Slippage During Current Month" account not yet in DATA.npa), so every
+// already-existing account keeps resolving through npaByHelper exactly as
+// before, unchanged.
 function lookupLoanSlot(custId, slotNo){
-  return slotFromRow(npaByHelper.get(custId+':'+slotNo));
+  const row = npaByHelper.get(custId+':'+slotNo) || otsBookByHelper.get(custId+':'+slotNo);
+  return slotFromRow(row);
 }
 function computeSlot(slot){
   if(!slot) return null;
@@ -6258,6 +6296,35 @@ const SMA_DL_EXPORTS = [
   {id:'sma2', title:'SMA-2', desc:'Accounts currently flagged SMA-2.', fn:'dlExportSma2', icon:DL_ICON_CLOCK, color:'coral'},
 ];
 
+/* ---------- Download tab: Slippage During Current Month export -- a
+   fifth DL_TAB_GROUPS category, mirrors NPA-DASHBOARD's own copy of this
+   section byte-for-byte except dlSlippageSourceRows() below, which is
+   branch-locked straight off r[C.SOL_ID] the same direct way
+   dlSmaSourceRows() above already is (Slippage rows carry the same C.*
+   28-column shape as DATA.npa.rows -- see NPA-DASHBOARD's own
+   handleSlippageUpload() -- so the "Complete NPA List" sheet writer
+   (dlWriteSheet/DL_OUT_HEADERS) is reused as-is here too). ---------- */
+function ensureSlippageDataForDl(){
+  if(SLIPPAGE_DATA) return Promise.resolve(SLIPPAGE_DATA);
+  return fetchJson(DATA_ORIGIN + 'data/slippage.json?t=' + Date.now())
+    .then(d => { SLIPPAGE_DATA = d; return d; })
+    .catch(e => { showToast('Could not load Slippage data.'); throw e; });
+}
+function dlSlippageSourceRows(){
+  const rows = (SLIPPAGE_DATA && SLIPPAGE_DATA.rows) || [];
+  const solId = loggedInSolId();
+  if(!solId) return rows;
+  return rows.filter(r => String(r[C.SOL_ID]) === String(solId));
+}
+function dlExportSlippageTotal(){
+  ensureSlippageDataForDl().then(()=>{
+    dlExportWorkbook([{name:'Slippage_Current_Month', rows: dlSlippageSourceRows()}], 'Slippage_Current_Month_' + dateToInputValue(new Date()) + '.xlsx');
+  }).catch(()=>{});
+}
+const SLIPPAGE_DL_EXPORTS = [
+  {id:'slippagetotal', title:'Total Slippage (Current Month)', desc:'Every account slipped to NPA so far this cycle, across every daily upload combined, for your own branch.', fn:'dlExportSlippageTotal', icon:DL_ICON_CAL_DAY, color:'rose'},
+];
+
 const DL_EXPORTS = [
   {id:'complete', title:'Complete NPA List', desc:'Every account in the current NPA book, one sheet.', fn:'dlExportComplete', icon:DL_ICON_LIST, color:'jade'},
   {id:'assetcode', title:'Asset Code wise NPA List', desc:'Pick all 5 categories in one workbook, or any single category on its own.', fn:'dlExportAssetCodeWise', icon:DL_ICON_LAYERS, color:'gold'},
@@ -6275,10 +6342,11 @@ const DL_TAB_GROUPS = [
   {id:'kccoverdue', label:'KCC Overdue', exports: KCC_DL_EXPORTS},
   {id:'pnpa', label:'PNPA', exports: PNPA_DL_EXPORTS},
   {id:'sma', label:'SMA', exports: SMA_DL_EXPORTS},
+  {id:'slippage', label:'Slippage', exports: SLIPPAGE_DL_EXPORTS},
 ];
 // Icons for the tab row itself (separate from each card's own icon above),
 // keyed by DL_TAB_GROUPS id.
-const DL_TAB_ICONS = { npa: DL_ICON_LIST, kccoverdue: DL_ICON_CLOCK, pnpa: DL_ICON_CAL_DAY, sma: DL_ICON_WALLET };
+const DL_TAB_ICONS = { npa: DL_ICON_LIST, kccoverdue: DL_ICON_CLOCK, pnpa: DL_ICON_CAL_DAY, sma: DL_ICON_WALLET, slippage: DL_ICON_CAL_DAY };
 let dlActiveTab = DL_TAB_GROUPS[0].id;
 const DL_DOWNLOAD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
 function setDlTab(id){ dlActiveTab = id; renderNpaDownloadView(); }
@@ -6673,7 +6741,12 @@ function renderCmdk(q){
   // just be dead code reachable from nowhere else.
   const mySolId = loggedInSolId();
   if(q){
-    for(const r of DATA.npa.rows){
+    // (DATA.otsBook || DATA.npa) -- so a "Slippage During Current Month"
+    // account (merged into DATA.otsBook the moment the Admin tracks it,
+    // ahead of DATA.npa which only gets it at the next month-end upload --
+    // see DATA.otsBook's own bootstrap comment near the top of this file)
+    // is findable here too, same as the main site's own Search.
+    for(const r of (DATA.otsBook || DATA.npa).rows){
       if(mySolId && String(r[C.SOL_ID])!==String(mySolId)) continue;
       const name=String(r[C.NAME]||'').toLowerCase(), acct=String(r[C.ACCT_NO]||'').toLowerCase(),
         cust=String(r[C.CUST_ID]||'').toLowerCase();
@@ -6825,7 +6898,11 @@ function drawNpaDetailBody(custRow, slots, prevOts){
 // npa branch, and any other caller of showQuickAcctDetail('npa', row) --
 // all funnel in here via that function's isNpa branch below).
 function showNpaAccountDetail(custId, fromHistory){
-  const custRow = byCustId.get(String(custId));
+  // Falls back to otsBookByCustId only when this customer has no row in the
+  // plain NPA book at all (a "Slippage During Current Month" account not
+  // yet in DATA.npa) -- every already-existing customer keeps resolving
+  // through byCustId exactly as before, unchanged.
+  const custRow = byCustId.get(String(custId)) || otsBookByCustId.get(String(custId));
   if(!custRow) return;
   const slots = [1,2,3,4].map(n=>{
     const s = lookupLoanSlot(custId, n);
@@ -10001,6 +10078,67 @@ function resetSmaFilters(){
 }
 window.resetSmaFilters = resetSmaFilters;
 
+/* ---------- Slippage During Current Month -- read-only mirror of
+   NPA-DASHBOARD's own tab of the same name (2026-11-02). This portal has
+   no upload/Publish flow at all (see this file's own header comment), so
+   there's no upload box or Clear button here -- just data/slippage.json
+   fetched cross-origin like every other category above, filtered to the
+   logged-in branch straight off r[C.SOL_ID] the same direct way
+   smaFilteredRows()/dlSmaSourceRows() already do (these rows carry the
+   same C.* 28-column shape as DATA.npa.rows, not SR.*). Search (runSearch())
+   and the Application Form already see these accounts automatically via
+   DATA.otsBook (see that Map's own bootstrap comment near the top of this
+   file) -- this view is purely the "what's been tracked so far" display,
+   same as the main dashboard's own tab. ---------- */
+let SLIPPAGE_DATA = null;
+function renderSlippageDashboard(){
+  const el = document.getElementById('slippageArea');
+  if(!el) return;
+  if(SLIPPAGE_DATA){ renderSlippageBody(); return; }
+  el.innerHTML = `<div class="empty-state"><div class="data-loading-spinner" aria-hidden="true" style="position:static;border-color:rgba(58,123,255,.25);border-top-color:var(--accent)"></div><p style="margin-top:14px">Loading Slippage data…</p></div>`;
+  fetchJson(DATA_ORIGIN + 'data/slippage.json?t=' + Date.now())
+    .then(d => { SLIPPAGE_DATA = d; renderSlippageBody(); })
+    .catch(() => { SLIPPAGE_DATA = { rows: [] }; renderSlippageBody(); });
+}
+function slippageLockedRows(){
+  const rows = (SLIPPAGE_DATA && SLIPPAGE_DATA.rows) || [];
+  const solId = loggedInSolId();
+  if(!solId) return rows;
+  return rows.filter(r=>String(r[C.SOL_ID])===String(solId));
+}
+function renderSlippageBody(){
+  const el = document.getElementById('slippageArea');
+  if(!el) return;
+  const rows = slippageLockedRows();
+  const totalOs = rows.reduce((a,r)=>a + (typeof r[C.OUTBAL]==='number'?r[C.OUTBAL]:0), 0);
+
+  const heroRow = `<div class="hero-kpi-row">
+    ${heroKpiCard({ id:'slippageTotalAccounts', icon: ICON_ALERT_TRIANGLE, tint:'var(--tool-rose-soft)', color:'var(--tool-rose)', label:'Total Slipped This Cycle', fallback: rows.length.toLocaleString('en-IN'), sub:'account(s), across every upload so far' })}
+    ${heroKpiCard({ id:'slippageTotalOs', icon: ICON_BANKNOTE, tint:'var(--tool-coral-soft)', color:'var(--tool-coral)', label:'Total Outstanding', fallback: fmtCr(totalOs), sub:'combined O/S of all accounts above' })}
+  </div>`;
+
+  const acctRowsHtml = [...rows].sort((a,b)=>(Number(b[C.OUTBAL])||0)-(Number(a[C.OUTBAL])||0)).map(r=>`<tr class="clickable" onclick="openRecentBorrower('${esc(String(r[C.CUST_ID]))}','${esc(String(r[C.ACCT_NO]))}')">
+    <td>${esc(r[C.ACCT_NO])}</td>
+    <td class="tal">${esc(r[C.NAME])||'—'}</td>
+    <td>${fmtINR2(r[C.OUTBAL])}</td>
+    <td>${esc(r[C.ASSET])||'—'}</td>
+    <td class="tal">${esc(r[C.NPA_DT])||'—'}</td>
+  </tr>`).join('');
+
+  el.innerHTML = heroRow +
+    `<div class="chart-card" style="margin-top:16px">
+      <div class="section-label">Accounts Slipped So Far This Cycle<span class="chart-sub">${rows.length.toLocaleString('en-IN')} account(s) · your branch · tap a row to open that borrower</span></div>
+      <div class="dash-table-wrap acct-list-scroll">
+        <table class="dash-table">
+          <thead><tr><th>Account</th><th class="tal">Name</th><th>O/S</th><th>Category</th><th class="tal">NPA Date</th></tr></thead>
+          <tbody>${acctRowsHtml || emptyStateRowHtml(5, 'No Slippage data for your branch yet this cycle')}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+window.renderSlippageBody = renderSlippageBody;
+window.renderSlippageDashboard = renderSlippageDashboard;
+
 function renderSmaBody(){
   const el = document.getElementById('smaArea');
   const d = SMA_DATA;
@@ -10217,6 +10355,7 @@ window.dlExportSmaTotal = dlExportSmaTotal;
 window.dlExportSma0 = dlExportSma0;
 window.dlExportSma1 = dlExportSma1;
 window.dlExportSma2 = dlExportSma2;
+window.dlExportSlippageTotal = dlExportSlippageTotal;
 window.setDlTab = setDlTab;
 
 /* ---------- Nav / view switching ---------- */
@@ -10273,6 +10412,7 @@ function switchView(view){
     if(view==='pnpaslip') renderPnpaSlipView();
     if(view==='kccov') renderKccOverdue();
     if(view==='sma') renderSmaDashboard();
+    if(view==='slippage') renderSlippageDashboard();
     if(view==='npadownload') renderNpaDownloadView();
     if(view==='otsapplication') renderOtsApplicationView();
     if(view==='npanotice') renderNpaNoticeView();
