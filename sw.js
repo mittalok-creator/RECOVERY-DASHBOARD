@@ -1,4 +1,4 @@
-const CACHE_NAME = 'recovery-dashboard-shell-v63';
+const CACHE_NAME = 'recovery-dashboard-shell-v64';
 // Recovery Dashboard (branch portal) -- forked from npadashboard.alokmittal.net's
 // own sw.js. Same stale-while-revalidate shell + network-first data pattern;
 // only the SHELL_ASSETS list changed (js/login.js instead of js/auth.js/
@@ -48,6 +48,7 @@ self.addEventListener('activate', (event) => {
 // matching the production site's own "Download for Offline" button, which
 // only ever fetches data/latest.json.
 const DATA_URL_PATTERN = /\/data\/latest\.json$/;
+const SHELL_ENTRY_PATTERN = /\/(index\.html)?$/;
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
@@ -69,6 +70,28 @@ self.addEventListener('fetch', (event) => {
   // "no special handling" default the production sw.js applies to anything
   // that isn't its own shell or data/latest.json.
   if (url.origin !== self.location.origin) {
+    return;
+  }
+  // The shell ENTRY point (index.html / the bare "/") -- same fix as the
+  // production repo's own sw.js, same real bug (2026-11-02): this is the
+  // one file whose own content decides which versioned js/app.js?v=...
+  // gets loaded, so unlike every other shell asset below it can never
+  // safely go through stale-while-revalidate -- a device that already has
+  // this exact URL cached keeps getting served that stale HTML (pointing
+  // at the OLD app.js) instantly on every reload, with the real fetch only
+  // ever refreshing the cache for "next time," which can take several
+  // reloads to actually land. Network-first here (same shape as
+  // data/latest.json above) closes that gap at the root.
+  if (SHELL_ENTRY_PATTERN.test(url.pathname)) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+          return response;
+        })
+        .catch(() => caches.open(CACHE_NAME).then((cache) => cache.match(event.request)))
+    );
     return;
   }
   // Stale-while-revalidate for this portal's own shell (HTML/CSS/JS/manifest),
