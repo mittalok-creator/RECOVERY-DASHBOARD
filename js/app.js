@@ -7339,6 +7339,15 @@ async function initNpaHistoryPickerOnce(){
   __npaHistoryPickerInited = true;
   const input = document.getElementById('npaHistoryDateInput');
   if(!input) return;
+  // "Branch-wise" only reads correctly for Alok's own unfiltered view --
+  // a locked branch login now only ever sees its own single row (see
+  // renderNpaHistoryTable()'s branch-lock), so the subtitle is corrected
+  // to match, same one-time swap already done for the Branch dropdown in
+  // renderDashboard().
+  if(loggedInSolId()){
+    const sub = document.querySelector('.npa-history-sub');
+    if(sub) sub.textContent = "Your branch's figures captured at each day's Publish — not the live book above";
+  }
   try{
     const doc = await ensureNpaHistoryDoc();
     if(!doc.entries.length) return;
@@ -7368,11 +7377,20 @@ function renderNpaHistoryTable(entry, dateVal){
     wrap.innerHTML = `<div style="padding:10px;color:var(--sub)">No figures captured for ${esc(isoToDisplay(dateVal))}.</div>`;
     return;
   }
-  const sorted = [...entry.branches].sort((a,b)=>b.os-a.os);
+  // Branch-locked to the logged-in Sol ID, same convention as every other
+  // tab in this file -- this card's own branches array was ported straight
+  // from NPA-DASHBOARD's admin-only history table (2026-09-30) and never
+  // got the lock applied, so a branch login could see every OTHER branch's
+  // Sol ID/accounts/outstanding for any past date (Alok, 2026-12-05).
+  const lockedSolId = loggedInSolId();
+  const branches = lockedSolId ? entry.branches.filter(b=>String(b.solId)===String(lockedSolId)) : entry.branches;
+  const sorted = [...branches].sort((a,b)=>b.os-a.os);
+  const totalCount = lockedSolId ? sorted.reduce((a,b)=>a+b.count,0) : entry.totalCount;
+  const totalOs = lockedSolId ? sorted.reduce((a,b)=>a+b.os,0) : entry.totalOs;
   wrap.innerHTML = `<div class="dash-table-wrap"><table class="dash-table">
     <thead><tr><th>Branch</th><th>Sol ID</th><th>Accounts</th><th>Outstanding</th></tr></thead>
     <tbody>${sorted.map(b=>`<tr><td>${esc(b.branchName)}</td><td>${esc(b.solId)}</td><td>${b.count.toLocaleString('en-IN')}</td><td>${fmtCr(b.os)}</td></tr>`).join('')}</tbody>
-    <tfoot><tr><td><b>Total</b></td><td></td><td><b>${entry.totalCount.toLocaleString('en-IN')}</b></td><td><b>${fmtCr(entry.totalOs)}</b></td></tr></tfoot>
+    <tfoot><tr><td><b>Total</b></td><td></td><td><b>${totalCount.toLocaleString('en-IN')}</b></td><td><b>${fmtCr(totalOs)}</b></td></tr></tfoot>
   </table></div>`;
 }
 async function exportNpaBranchHistory(){
@@ -7384,10 +7402,15 @@ async function exportNpaBranchHistory(){
   }
   const entries = (doc && doc.entries) || [];
   if(!entries.length){ showToast('No NPA history captured yet.'); return; }
+  // Same branch-lock as renderNpaHistoryTable() above -- the on-screen
+  // table and its own Export must never disagree about whose figures are
+  // visible.
+  const lockedSolId = loggedInSolId();
   const headers = ['Date','Sol ID','Branch','Accounts','Outstanding (Lakh)'];
   const rows = [];
   entries.forEach(e=>{
     e.branches.forEach(b=>{
+      if(lockedSolId && String(b.solId)!==String(lockedSolId)) return;
       rows.push([ isoToDisplay(e.date), idCellValue(b.solId), b.branchName, b.count, +(b.os/100000).toFixed(2) ]);
     });
   });
