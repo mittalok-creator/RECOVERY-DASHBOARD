@@ -8960,24 +8960,6 @@ function ensureHgdDataLoaded(onReady){
     .catch(() => { __hgdFailed = true; __hgdLoading = false; onReady(); });
 }
 
-function hgdAggregateOverview(rows){
-  const o = { total:rows.length, eligible:0, notEligible:0, npa:0, tooNew:0, marksAllotted:0, marksObtained:0, osEligible:0, bucketCounts:{} };
-  HGD_BUCKET_ORDER.forEach(b=>{ o.bucketCounts[b]=0; });
-  for(const r of rows){
-    if(r[HGD.NPA]==='Y') o.npa++;
-    if(r[HGD.ELIGIBLE]==='Y'){
-      o.eligible++;
-      o.marksAllotted += r[HGD.MARKS_ALLOTTED];
-      o.marksObtained += r[HGD.MARKS_OBTAINED];
-      o.osEligible += r[HGD.OS];
-      if(o.bucketCounts[r[HGD.BUCKET]]!=null) o.bucketCounts[r[HGD.BUCKET]]++;
-    } else {
-      o.notEligible++;
-      if(r[HGD.BUCKET]==='0-9') o.tooNew++;
-    }
-  }
-  return o;
-}
 function hgdAggregateByBranch(rows){
   const map = new Map();
   for(const r of rows){
@@ -8996,10 +8978,6 @@ function hgdAggregateByBranch(rows){
   }
   return [...map.values()];
 }
-let hgdBranchSort = {key:'marksAllotted', dir:'desc'};
-function sortHgdBranchBy(key){ hgdBranchSort = nextSort(hgdBranchSort, key); renderHgdView(); }
-window.sortHgdBranchBy = sortHgdBranchBy;
-
 function hgdBucketChart(o){
   const maxCount = Math.max(1, ...HGD_BUCKET_ORDER.map(b=>o.bucketCounts[b]||0));
   const bars = HGD_BUCKET_ORDER.map(b=>{
@@ -9029,8 +9007,7 @@ function renderHgdView(){
     return;
   }
   const rows = HGD_DATA.rows;
-  const o = hgdAggregateOverview(rows);
-  const branches = applySort(hgdAggregateByBranch(rows), hgdBranchSort);
+  const branches = hgdAggregateByBranch(rows);
   const mySolId = loggedInSolId();
   const myBranch = mySolId ? branches.find(b=>String(b.sol)===String(mySolId)) : null;
   const kpiTile = (label, val, sub, tone) => `<div class="chart-card" style="padding:14px 16px;border-left:3px solid ${tone||'var(--line)'}">
@@ -9038,70 +9015,32 @@ function renderHgdView(){
     <div style="font-size:21px;font-weight:800;color:var(--ink);margin-top:4px;font-variant-numeric:tabular-nums">${val}</div>
     <div style="font-size:11px;color:var(--ink-mute);margin-top:2px">${esc(sub||'')}</div>
   </div>`;
-  const myBranchCard = myBranch ? `<div class="chart-card" style="margin-bottom:18px;border-left:3px solid var(--accent)">
-    <div class="section-label">${esc(myBranch.branch)} — Your Branch<span class="chart-sub">Sol ${esc(myBranch.sol)}</span></div>
+  if(!myBranch){
+    el.innerHTML = `<div class="empty-state"><h2>Branch not found</h2><p>Your logged-in Sol ID has no accounts in this month's Har Ghar Dastak file.</p></div>`;
+    return;
+  }
+  // Alok's explicit instruction (2026-12-15): a branch login sees ONLY
+  // its own data and summary here -- no region-wide totals, no other
+  // branches' rows or ranking. (The full region-wide picture, every
+  // branch included, is npadashboard.alokmittal.net's job.)
+  const myBranchCard = `<div class="chart-card" style="margin-bottom:18px;border-left:3px solid var(--accent)">
+    <div class="section-label">${esc(myBranch.branch)} — Your Branch<span class="chart-sub">Sol ${esc(myBranch.sol)} · as on ${esc(HGD_DATA.asOnDate||'')}</span></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:10px">
       ${kpiTile('Eligible Accounts', myBranch.eligible.toLocaleString('en-IN'), 'of '+myBranch.total.toLocaleString('en-IN')+' total KCC')}
       ${kpiTile('Marks Potential', myBranch.marksAllotted.toLocaleString('en-IN'), 'if every eligible account rolls over')}
       ${kpiTile('Marks Obtained', myBranch.marksObtained.toLocaleString('en-IN'), 'rolled over so far', 'var(--green)')}
       ${kpiTile('NPA (Excluded)', myBranch.npa.toLocaleString('en-IN'), 'needs recovery, not rollover', myBranch.npa>0?'var(--red)':'var(--line)')}
     </div>
-  </div>` : '';
-  const kpiRow = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px">
-    ${kpiTile('Total KCC Accounts', o.total.toLocaleString('en-IN'), 'Hathras region, as on '+(HGD_DATA.asOnDate||''))}
-    ${kpiTile('Campaign Eligible', o.eligible.toLocaleString('en-IN'), Math.round(o.eligible/o.total*1000)/10+'% of total', 'var(--green)')}
-    ${kpiTile('Marks Potential', o.marksAllotted.toLocaleString('en-IN'), 'region-wide, if every account rolls over')}
-    ${kpiTile('Marks Obtained', o.marksObtained.toLocaleString('en-IN'), 'rolled over so far, region-wide', 'var(--green)')}
   </div>`;
   const bucketCard = `<div class="chart-card" style="margin-bottom:18px">
-    <div class="section-label">Marks Scheme — By Age Since Last Rollover<span class="chart-sub">older accounts carry more marks</span></div>
-    ${hgdBucketChart(o)}
+    <div class="section-label">Marks Scheme — By Age Since Last Rollover<span class="chart-sub">your branch's own eligible accounts</span></div>
+    ${hgdBucketChart(myBranch)}
   </div>`;
-  const negNote = `<div class="chart-card" style="margin-bottom:18px">
+  const negNote = `<div class="chart-card">
     <div class="section-label">Negative Marks<span class="chart-sub">not tracked yet</span></div>
     <p style="font-size:12px;color:var(--ink-mute);margin-top:6px">Scoring for accounts that slip into NPA during the campaign hasn't been defined yet by the main office. This section will show it once that's confirmed.</p>
   </div>`;
-  const branchRows = branches.map(b=>{
-    const mine = mySolId && String(b.sol)===String(mySolId);
-    return `<tr${mine?' style="background:var(--accent-soft)"':''}>
-    <td>${esc(b.sol)}</td>
-    <td class="tal" style="font-weight:700">${esc(b.branch)}${mine?' <span style="color:var(--accent);font-size:10.5px;font-weight:800">(YOU)</span>':''}</td>
-    <td>${b.total.toLocaleString('en-IN')}</td>
-    <td>${b.eligible.toLocaleString('en-IN')}</td>
-    <td>${(b.bucketCounts['33-36']||0).toLocaleString('en-IN')}</td>
-    <td>${(b.bucketCounts['24-33']||0).toLocaleString('en-IN')}</td>
-    <td>${(b.bucketCounts['12-24']||0).toLocaleString('en-IN')}</td>
-    <td>${(b.bucketCounts['9-12']||0).toLocaleString('en-IN')}</td>
-    <td style="color:var(--seal);font-weight:800">${b.marksAllotted.toLocaleString('en-IN')}</td>
-    <td style="color:var(--green);font-weight:700">${b.marksObtained.toLocaleString('en-IN')}</td>
-    <td${b.npa>0?' style="color:var(--red)"':''}>${b.npa.toLocaleString('en-IN')}</td>
-    <td>${fmtCr(b.osEligible)}</td>
-  </tr>`;
-  }).join('');
-  const branchTable = `<div class="chart-card">
-    <div class="section-label">Branch-Wise Marks Potential<span class="chart-sub">${branches.length} branches · click a heading to sort</span></div>
-    <div class="dash-table-wrap" style="margin-top:10px">
-      <table class="dash-table" id="hgdBranchTableHead">
-        <thead><tr>
-          <th class="sortable" data-key="sol" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('sol')">Sol<span class="sort-ic">▾</span></th>
-          <th class="tal sortable" data-key="branch" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('branch')">Branch<span class="sort-ic">▾</span></th>
-          <th class="sortable" data-key="total" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('total')">Total A/c<span class="sort-ic">▾</span></th>
-          <th class="sortable" data-key="eligible" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('eligible')">Eligible<span class="sort-ic">▾</span></th>
-          <th title="33–36 months">A<span class="sort-ic"></span></th>
-          <th title="24–33 months">B<span class="sort-ic"></span></th>
-          <th title="12–24 months">C<span class="sort-ic"></span></th>
-          <th title="9–12 months">D<span class="sort-ic"></span></th>
-          <th class="sortable" data-key="marksAllotted" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('marksAllotted')">Marks Potential<span class="sort-ic">▾</span></th>
-          <th class="sortable" data-key="marksObtained" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('marksObtained')">Marks Obtained<span class="sort-ic">▾</span></th>
-          <th class="sortable" data-key="npa" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('npa')">NPA<span class="sort-ic">▾</span></th>
-          <th class="sortable" data-key="osEligible" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('osEligible')">O/S Elig. (Cr)<span class="sort-ic">▾</span></th>
-        </tr></thead>
-        <tbody>${branchRows}</tbody>
-      </table>
-    </div>
-  </div>`;
-  el.innerHTML = myBranchCard + kpiRow + bucketCard + negNote + branchTable;
-  updateSortIcons('hgdBranchTableHead', hgdBranchSort);
+  el.innerHTML = myBranchCard + bucketCard + negNote;
 }
 window.renderHgdView = renderHgdView;
 
