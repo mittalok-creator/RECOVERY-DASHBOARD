@@ -1814,6 +1814,44 @@ html,body{overscroll-behavior:none}
 .nav-lbl{font-size:9px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:var(--chrome-mute);
   padding:0 14px;height:0;margin:0;opacity:0;overflow:hidden;white-space:nowrap;transition:opacity .12s var(--ease)}
 #sideNav:hover .nav-lbl,#sideNav:focus-within .nav-lbl{height:auto;margin:14px 0 6px;opacity:1}
+/* Har Ghar Dastak -- deliberately light-themed, matching NPA-DASHBOARD's
+   own redesigned tab (and, through it, Head Office's "Rollover Efficiency
+   Dashboard" reference screenshot) colour-for-colour (Alok, 2026-12-15),
+   scoped entirely under .hgd-wrap so the rest of the app's dark chrome
+   is untouched. */
+.hgd-wrap{
+  --hgd-bg:#F4F7FB; --hgd-card:#FFFFFF; --hgd-border:#E2E8F0;
+  --hgd-title:#15316B; --hgd-text:#2B3A4F; --hgd-text-mute:#6B7A8F;
+  --hgd-blue:#2E6FE0; --hgd-blue-dark:#1D4ED8; --hgd-green:#1DAE6B;
+  --hgd-teal:#0FA3B1; --hgd-red:#E24256; --hgd-orange:#F2A233; --hgd-purple:#8E5BCE;
+  background:var(--hgd-bg); border-radius:var(--radius-lg); padding:16px;
+  color:var(--hgd-text); font-variant-numeric:tabular-nums;
+}
+.hgd-wrap .hgd-card{ background:var(--hgd-card); border:1px solid var(--hgd-border); border-radius:14px; padding:16px 18px; }
+.hgd-wrap .hgd-section-label{ font-size:13px; font-weight:800; color:var(--hgd-title); text-transform:uppercase; letter-spacing:.03em; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.hgd-wrap .hgd-sub{ font-size:11px; color:var(--hgd-text-mute); font-weight:600; text-transform:none; letter-spacing:0; }
+.hgd-wrap .hgd-kpi{ border-radius:14px; padding:14px 16px; color:#fff; }
+.hgd-wrap .hgd-kpi .hgd-kpi-label{ font-size:10.5px; text-transform:uppercase; font-weight:800; letter-spacing:.04em; opacity:.92; }
+.hgd-wrap .hgd-kpi .hgd-kpi-val{ font-size:23px; font-weight:800; margin-top:4px; }
+.hgd-wrap .hgd-kpi .hgd-kpi-sub{ font-size:11px; opacity:.88; margin-top:2px; }
+.hgd-wrap .hgd-kpi.c-green{ background:linear-gradient(135deg,#1DAE6B,#17935A); }
+.hgd-wrap .hgd-kpi.c-blue{ background:linear-gradient(135deg,#2E6FE0,#1D4ED8); }
+.hgd-wrap .hgd-kpi.c-teal{ background:linear-gradient(135deg,#0FA3B1,#0B818C); }
+.hgd-wrap .hgd-kpi.c-red{ background:linear-gradient(135deg,#E24256,#C23249); }
+.hgd-wrap .hgd-kpi.c-orange{ background:linear-gradient(135deg,#F2A233,#DB8A1D); }
+.hgd-wrap .hgd-kpi.c-purple{ background:linear-gradient(135deg,#8E5BCE,#7445AF); }
+.hgd-wrap table.hgd-table{ width:100%; border-collapse:collapse; font-size:12.5px; }
+.hgd-wrap table.hgd-table th{ text-align:right; padding:8px 10px; font-size:10.5px; text-transform:uppercase; color:var(--hgd-text-mute); border-bottom:2px solid var(--hgd-border); white-space:nowrap; }
+.hgd-wrap table.hgd-table th.tal{ text-align:left; }
+.hgd-wrap table.hgd-table td{ text-align:right; padding:8px 10px; border-bottom:1px solid var(--hgd-border); color:var(--hgd-text); white-space:nowrap; }
+.hgd-wrap table.hgd-table td.tal{ text-align:left; white-space:normal; }
+.hgd-wrap .hgd-btn,.hgd-wrap .hgd-btn-ghost{ border-radius:8px; padding:6px 13px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+.hgd-wrap .hgd-btn{ background:var(--hgd-blue); color:#fff; border:none; }
+.hgd-wrap .hgd-btn:hover{ background:var(--hgd-blue-dark); }
+.hgd-wrap .hgd-btn-ghost{ background:#fff; color:var(--hgd-blue); border:1px solid var(--hgd-blue); }
+.hgd-wrap .hgd-btn-ghost:hover{ background:#EEF4FF; }
+.hgd-wrap input.hgd-input{ border:1px solid var(--hgd-border); border-radius:8px; padding:6px 10px; font-size:12.5px; color:var(--hgd-text); background:#fff; font-family:inherit; }
+.hgd-wrap input.hgd-input:focus{ outline:2px solid var(--hgd-blue); outline-offset:1px; }
 .nav-item{display:flex;align-items:center;gap:0;width:100%;padding:11px 14px;border:none;background:none;border-radius:var(--radius-md);color:var(--chrome-sub);font-size:13.5px;font-weight:600;text-align:left;justify-content:center;transition:background .18s var(--ease),color .18s var(--ease),gap .12s var(--ease);position:relative}
 #sideNav:hover .nav-item,#sideNav:focus-within .nav-item{gap:12px;justify-content:flex-start}
 .nav-item svg{flex-shrink:0;opacity:.82;transition:opacity .18s var(--ease)}
