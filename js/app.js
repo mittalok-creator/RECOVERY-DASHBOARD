@@ -8928,6 +8928,183 @@ function renderPnpaSlipView(){
 }
 window.renderPnpaSlipView = renderPnpaSlipView;
 
+/* ---------- Har Ghar Dastak 2.0 -- KCC Rollover Campaign (Alok's request,
+   2026-12-15) -- read-only here, same "no separate upload/publish flow on
+   this portal" design as the rest of it: fetches data/har-ghar-dastak.json
+   cross-origin from npadashboard.alokmittal.net (published there via
+   Settings -> Update Data -> Har Ghar Dastak), same {asOnDate, rows} shape
+   and HGD row layout as the production site's own parser. Unlike KCC
+   Overdue/PNPA, each row already carries its own numeric Sol ID (HGD.SOL)
+   straight from Head Office's file, so branch-locking here is a plain Sol
+   ID match -- no KCCOV_BRANCH_SOL name-resolution needed. The branch-wise
+   table is shown in full (not filtered down to just the logged-in
+   branch), since the whole point of this campaign is a region-wide
+   ranking every branch is meant to see (per the circular's own "results
+   published weekly/monthly" plan) -- the logged-in branch's own row is
+   just highlighted. Marks Obtained/Negative Marks/Actual Marks mirror the
+   production site exactly, including the "not tracked yet" placeholder
+   for negative marks (NPA-slippage scoring still undefined as of
+   2026-12-15 -- see the matching comment in the production repo). */
+const HGD = {SOL:0, BRANCH:1, ACCT:2, NAME:3, OS:4, BUCKET:5, MARKS_ALLOTTED:6, MARKS_OBTAINED:7, STATUS:8, ELIGIBLE:9, NPA:10};
+const HGD_BUCKET_ORDER = ['33-36','24-33','12-24','9-12'];
+const HGD_BUCKET_LABEL = {'33-36':'A · 33–36 m (Mar ’27)', '24-33':'B · 24–33 m', '12-24':'C · 12–24 m', '9-12':'D · 9–12 m'};
+const HGD_BUCKET_MARKS = {'33-36':12, '24-33':10, '12-24':8, '9-12':6};
+
+let HGD_DATA = null, __hgdFailed = false, __hgdLoading = false;
+function ensureHgdDataLoaded(onReady){
+  if(HGD_DATA || __hgdFailed){ onReady(); return; }
+  if(__hgdLoading) return;
+  __hgdLoading = true;
+  fetchJson(DATA_ORIGIN + 'data/har-ghar-dastak.json?t=' + Date.now())
+    .then(d => { HGD_DATA = d; __hgdLoading = false; onReady(); })
+    .catch(() => { __hgdFailed = true; __hgdLoading = false; onReady(); });
+}
+
+function hgdAggregateOverview(rows){
+  const o = { total:rows.length, eligible:0, notEligible:0, npa:0, tooNew:0, marksAllotted:0, marksObtained:0, osEligible:0, bucketCounts:{} };
+  HGD_BUCKET_ORDER.forEach(b=>{ o.bucketCounts[b]=0; });
+  for(const r of rows){
+    if(r[HGD.NPA]==='Y') o.npa++;
+    if(r[HGD.ELIGIBLE]==='Y'){
+      o.eligible++;
+      o.marksAllotted += r[HGD.MARKS_ALLOTTED];
+      o.marksObtained += r[HGD.MARKS_OBTAINED];
+      o.osEligible += r[HGD.OS];
+      if(o.bucketCounts[r[HGD.BUCKET]]!=null) o.bucketCounts[r[HGD.BUCKET]]++;
+    } else {
+      o.notEligible++;
+      if(r[HGD.BUCKET]==='0-9') o.tooNew++;
+    }
+  }
+  return o;
+}
+function hgdAggregateByBranch(rows){
+  const map = new Map();
+  for(const r of rows){
+    const key = r[HGD.SOL];
+    if(!map.has(key)) map.set(key, { sol:r[HGD.SOL], branch:r[HGD.BRANCH], total:0, eligible:0, npa:0, marksAllotted:0, marksObtained:0, osEligible:0, bucketCounts:{} });
+    const b = map.get(key);
+    b.total++;
+    if(r[HGD.NPA]==='Y') b.npa++;
+    if(r[HGD.ELIGIBLE]==='Y'){
+      b.eligible++;
+      b.marksAllotted += r[HGD.MARKS_ALLOTTED];
+      b.marksObtained += r[HGD.MARKS_OBTAINED];
+      b.osEligible += r[HGD.OS];
+      b.bucketCounts[r[HGD.BUCKET]] = (b.bucketCounts[r[HGD.BUCKET]]||0) + 1;
+    }
+  }
+  return [...map.values()];
+}
+let hgdBranchSort = {key:'marksAllotted', dir:'desc'};
+function sortHgdBranchBy(key){ hgdBranchSort = nextSort(hgdBranchSort, key); renderHgdView(); }
+window.sortHgdBranchBy = sortHgdBranchBy;
+
+function hgdBucketChart(o){
+  const maxCount = Math.max(1, ...HGD_BUCKET_ORDER.map(b=>o.bucketCounts[b]||0));
+  const bars = HGD_BUCKET_ORDER.map(b=>{
+    const count = o.bucketCounts[b]||0;
+    const hPct = Math.max(2, Math.round(count/maxCount*100));
+    return `<div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:0">
+      <div style="font-size:12px;font-weight:800;color:var(--ink)">${count.toLocaleString('en-IN')}</div>
+      <div style="width:100%;max-width:70px;height:140px;display:flex;align-items:flex-end">
+        <div style="width:100%;height:${hPct}%;background:linear-gradient(180deg,var(--accent),var(--accent-2));border-radius:6px 6px 2px 2px"></div>
+      </div>
+      <div style="font-size:10.5px;color:var(--ink-mute);text-align:center;line-height:1.3">${esc(HGD_BUCKET_LABEL[b])}<br><b style="color:var(--seal)">${HGD_BUCKET_MARKS[b]||0} marks</b></div>
+    </div>`;
+  }).join('');
+  return `<div style="display:flex;gap:14px;align-items:flex-end;padding:10px 4px 0">${bars}</div>`;
+}
+
+function renderHgdView(){
+  const el = document.getElementById('hgdArea');
+  if(!el) return;
+  if(!HGD_DATA && !__hgdFailed){
+    el.innerHTML = `<div class="empty-state"><div class="data-loading-spinner" aria-hidden="true" style="position:static;border-color:rgba(58,123,255,.25);border-top-color:var(--accent)"></div><p style="margin-top:14px">Loading Har Ghar Dastak data…</p></div>`;
+    ensureHgdDataLoaded(renderHgdView);
+    return;
+  }
+  if(__hgdFailed){
+    el.innerHTML = `<div class="empty-state"><h2>No Har Ghar Dastak data yet</h2><p>Head Office's base file hasn't been published yet. Check back once the main office uploads it.</p></div>`;
+    return;
+  }
+  const rows = HGD_DATA.rows;
+  const o = hgdAggregateOverview(rows);
+  const branches = applySort(hgdAggregateByBranch(rows), hgdBranchSort);
+  const mySolId = loggedInSolId();
+  const myBranch = mySolId ? branches.find(b=>String(b.sol)===String(mySolId)) : null;
+  const kpiTile = (label, val, sub, tone) => `<div class="chart-card" style="padding:14px 16px;border-left:3px solid ${tone||'var(--line)'}">
+    <div style="font-size:10.5px;color:var(--ink-mute);text-transform:uppercase;font-weight:800;letter-spacing:.04em">${esc(label)}</div>
+    <div style="font-size:21px;font-weight:800;color:var(--ink);margin-top:4px;font-variant-numeric:tabular-nums">${val}</div>
+    <div style="font-size:11px;color:var(--ink-mute);margin-top:2px">${esc(sub||'')}</div>
+  </div>`;
+  const myBranchCard = myBranch ? `<div class="chart-card" style="margin-bottom:18px;border-left:3px solid var(--accent)">
+    <div class="section-label">${esc(myBranch.branch)} — Your Branch<span class="chart-sub">Sol ${esc(myBranch.sol)}</span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:10px">
+      ${kpiTile('Eligible Accounts', myBranch.eligible.toLocaleString('en-IN'), 'of '+myBranch.total.toLocaleString('en-IN')+' total KCC')}
+      ${kpiTile('Marks Potential', myBranch.marksAllotted.toLocaleString('en-IN'), 'if every eligible account rolls over')}
+      ${kpiTile('Marks Obtained', myBranch.marksObtained.toLocaleString('en-IN'), 'rolled over so far', 'var(--green)')}
+      ${kpiTile('NPA (Excluded)', myBranch.npa.toLocaleString('en-IN'), 'needs recovery, not rollover', myBranch.npa>0?'var(--red)':'var(--line)')}
+    </div>
+  </div>` : '';
+  const kpiRow = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px">
+    ${kpiTile('Total KCC Accounts', o.total.toLocaleString('en-IN'), 'Hathras region, as on '+(HGD_DATA.asOnDate||''))}
+    ${kpiTile('Campaign Eligible', o.eligible.toLocaleString('en-IN'), Math.round(o.eligible/o.total*1000)/10+'% of total', 'var(--green)')}
+    ${kpiTile('Marks Potential', o.marksAllotted.toLocaleString('en-IN'), 'region-wide, if every account rolls over')}
+    ${kpiTile('Marks Obtained', o.marksObtained.toLocaleString('en-IN'), 'rolled over so far, region-wide', 'var(--green)')}
+  </div>`;
+  const bucketCard = `<div class="chart-card" style="margin-bottom:18px">
+    <div class="section-label">Marks Scheme — By Age Since Last Rollover<span class="chart-sub">older accounts carry more marks</span></div>
+    ${hgdBucketChart(o)}
+  </div>`;
+  const negNote = `<div class="chart-card" style="margin-bottom:18px">
+    <div class="section-label">Negative Marks<span class="chart-sub">not tracked yet</span></div>
+    <p style="font-size:12px;color:var(--ink-mute);margin-top:6px">Scoring for accounts that slip into NPA during the campaign hasn't been defined yet by the main office. This section will show it once that's confirmed.</p>
+  </div>`;
+  const branchRows = branches.map(b=>{
+    const mine = mySolId && String(b.sol)===String(mySolId);
+    return `<tr${mine?' style="background:var(--accent-soft)"':''}>
+    <td>${esc(b.sol)}</td>
+    <td class="tal" style="font-weight:700">${esc(b.branch)}${mine?' <span style="color:var(--accent);font-size:10.5px;font-weight:800">(YOU)</span>':''}</td>
+    <td>${b.total.toLocaleString('en-IN')}</td>
+    <td>${b.eligible.toLocaleString('en-IN')}</td>
+    <td>${(b.bucketCounts['33-36']||0).toLocaleString('en-IN')}</td>
+    <td>${(b.bucketCounts['24-33']||0).toLocaleString('en-IN')}</td>
+    <td>${(b.bucketCounts['12-24']||0).toLocaleString('en-IN')}</td>
+    <td>${(b.bucketCounts['9-12']||0).toLocaleString('en-IN')}</td>
+    <td style="color:var(--seal);font-weight:800">${b.marksAllotted.toLocaleString('en-IN')}</td>
+    <td style="color:var(--green);font-weight:700">${b.marksObtained.toLocaleString('en-IN')}</td>
+    <td${b.npa>0?' style="color:var(--red)"':''}>${b.npa.toLocaleString('en-IN')}</td>
+    <td>${fmtCr(b.osEligible)}</td>
+  </tr>`;
+  }).join('');
+  const branchTable = `<div class="chart-card">
+    <div class="section-label">Branch-Wise Marks Potential<span class="chart-sub">${branches.length} branches · click a heading to sort</span></div>
+    <div class="dash-table-wrap" style="margin-top:10px">
+      <table class="dash-table" id="hgdBranchTableHead">
+        <thead><tr>
+          <th class="sortable" data-key="sol" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('sol')">Sol<span class="sort-ic">▾</span></th>
+          <th class="tal sortable" data-key="branch" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('branch')">Branch<span class="sort-ic">▾</span></th>
+          <th class="sortable" data-key="total" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('total')">Total A/c<span class="sort-ic">▾</span></th>
+          <th class="sortable" data-key="eligible" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('eligible')">Eligible<span class="sort-ic">▾</span></th>
+          <th title="33–36 months">A<span class="sort-ic"></span></th>
+          <th title="24–33 months">B<span class="sort-ic"></span></th>
+          <th title="12–24 months">C<span class="sort-ic"></span></th>
+          <th title="9–12 months">D<span class="sort-ic"></span></th>
+          <th class="sortable" data-key="marksAllotted" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('marksAllotted')">Marks Potential<span class="sort-ic">▾</span></th>
+          <th class="sortable" data-key="marksObtained" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('marksObtained')">Marks Obtained<span class="sort-ic">▾</span></th>
+          <th class="sortable" data-key="npa" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('npa')">NPA<span class="sort-ic">▾</span></th>
+          <th class="sortable" data-key="osEligible" tabindex="0" role="button" aria-sort="none" onclick="sortHgdBranchBy('osEligible')">O/S Elig. (Cr)<span class="sort-ic">▾</span></th>
+        </tr></thead>
+        <tbody>${branchRows}</tbody>
+      </table>
+    </div>
+  </div>`;
+  el.innerHTML = myBranchCard + kpiRow + bucketCard + negNote + branchTable;
+  updateSortIcons('hgdBranchTableHead', hgdBranchSort);
+}
+window.renderHgdView = renderHgdView;
+
 /* ---------- KCC Overdue -- Hathras-only, restricted to 3 schemes, rich filters ----------
    Unlike PNPA, the source "KCC Overdue" file is already Hathras-scoped (confirmed
    against a real file: all rows were Region=HATHRAS), so no whole-bank filtering is
@@ -10433,6 +10610,7 @@ function switchView(view){
     if(view==='dashboard'){ renderDashboard(); initNpaHistoryPickerOnce(); }
     if(view==='pnpa') renderPnpaDashboard();
     if(view==='pnpaslip') renderPnpaSlipView();
+    if(view==='hgd') renderHgdView();
     if(view==='kccov') renderKccOverdue();
     if(view==='sma') renderSmaDashboard();
     if(view==='slippage') renderSlippageDashboard();
