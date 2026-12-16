@@ -9122,6 +9122,30 @@ function hgdBucketDonut(o){
 let hgdSearch = '';
 function onHgdSearchInput(el){ hgdSearch = el.value; hgdRenderAccountTable(); }
 window.onHgdSearchInput = onHgdSearchInput;
+// Every KPI tile (region-wide here really means "your branch", but the
+// predicates are identical to NPA-DASHBOARD's own HGD_CATEGORY_DEFS) can
+// be clicked to filter the already-visible Account-Wise Detail table down
+// to just that tile's own accounts (Alok, 2026-12-16: "campaign scoring
+// main no par cursor lane par account no and name ki list show ho... upar
+// k tabs par bhi click karne se list open ho same with rolled over
+// accounts"). Unlike NPA-DASHBOARD (which opens a separate region-wide
+// drill panel), this portal already shows one always-visible table for
+// the branch, so a category click just narrows that same table instead
+// of opening a new section.
+const HGD_CATEGORY_DEFS = {
+  standard:    { label:'Standard Accounts',               sub:'Total − NPA',                                  test:r=> r[HGD.NPA]!=='Y' },
+  efficient:   { label:'Efficient Accounts',               sub:'not yet due for rollover',                     test:r=> r[HGD.NPA]!=='Y' && r[HGD.ELIGIBLE]!=='Y' },
+  inefficient: { label:'Inefficient Accounts',             sub:'campaign-eligible, overdue 9+ months',          test:r=> r[HGD.ELIGIBLE]==='Y' },
+  goingIneff:  { label:'Going-to-Inefficient Accounts',    sub:'Bucket D (9–12 months)',                        test:r=> r[HGD.ELIGIBLE]==='Y' && r[HGD.BUCKET]==='9-12' },
+  rolledOver:  { label:'Rolled Over Accounts',             sub:'eligible accounts with positive marks',         test:r=> r[HGD.ELIGIBLE]==='Y' && r[HGD.MARKS_OBTAINED]>0 },
+  negative:    { label:'Slipped to NPA — Negative Marks',  sub:'eligible accounts with negative marks',         test:r=> r[HGD.ELIGIBLE]==='Y' && r[HGD.MARKS_OBTAINED]<0 },
+  actual:      { label:'All Scored Accounts',              sub:'positive + negative marks so far',              test:r=> r[HGD.ELIGIBLE]==='Y' && r[HGD.MARKS_OBTAINED]!==0 },
+};
+let hgdCategoryFilter = null;
+function setHgdCategoryFilter(cat){ hgdCategoryFilter = cat; hgdSearch = ''; renderHgdView(); const el=document.getElementById('hgdAcctCard'); if(el) el.scrollIntoView({behavior:'smooth', block:'nearest'}); }
+window.setHgdCategoryFilter = setHgdCategoryFilter;
+function clearHgdCategoryFilter(){ hgdCategoryFilter = null; renderHgdView(); }
+window.clearHgdCategoryFilter = clearHgdCategoryFilter;
 let hgdAcctSort = {key:'acctNo', dir:'asc'};
 // HGD rows are plain index-based arrays (see the HGD map above), not
 // objects -- mirrors NPA-DASHBOARD's own HGD_ACCT_SORT_KEYS/
@@ -9148,6 +9172,8 @@ function hgdMyAccountRows(){
   const mySolId = loggedInSolId();
   if(!HGD_DATA || !mySolId) return [];
   let rows = HGD_DATA.rows.filter(r=>String(r[HGD.SOL])===String(mySolId));
+  const catDef = hgdCategoryFilter ? HGD_CATEGORY_DEFS[hgdCategoryFilter] : null;
+  if(catDef) rows = rows.filter(catDef.test);
   const q = hgdSearch.trim().toLowerCase();
   if(q) rows = rows.filter(r=> String(r[HGD.ACCT]).toLowerCase().includes(q) || String(r[HGD.NAME]||'').toLowerCase().includes(q));
   return hgdSortAccountRows(rows, hgdAcctSort);
@@ -9223,18 +9249,22 @@ function renderHgdView(){
     el.innerHTML = `<div class="empty-state"><h2>Branch not found</h2><p>Your logged-in Sol ID has no accounts in this month's Har Ghar Dastak file.</p></div>`;
     return;
   }
-  const kpiTile = (cls, label, val, sub) => `<div class="hgd-kpi ${cls}">
+  // onclick (a category key into HGD_CATEGORY_DEFS) is optional -- Alok,
+  // 2026-12-16: every KPI tile here and in Campaign Scoring should filter
+  // the always-visible Account-Wise Detail table below to just that
+  // tile's own accounts.
+  const kpiTile = (cls, label, val, sub, cat) => `<div class="hgd-kpi ${cls}"${cat?` onclick="setHgdCategoryFilter('${cat}')" role="button" tabindex="0"`:''}>
     <div class="hgd-kpi-label">${esc(label)}</div>
     <div class="hgd-kpi-val">${val}</div>
     <div class="hgd-kpi-sub">${esc(sub||'')}</div>
   </div>`;
   const kpiRow = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px">
-    ${kpiTile('c-blue','Efficiency', myBranch.effPct.toFixed(1)+'%', 'Efficient ÷ Standard Accounts')}
-    ${kpiTile('c-teal','Standard Accounts', myBranch.standard.toLocaleString('en-IN'), 'Total − NPA')}
-    ${kpiTile('c-green','Efficient Accounts', myBranch.efficient.toLocaleString('en-IN'), 'not yet due for rollover')}
-    ${kpiTile('c-orange','Inefficient Accounts', myBranch.inefficient.toLocaleString('en-IN'), 'campaign-eligible, overdue 9+ m')}
-    ${kpiTile('c-red','Going-to-Inefficient', myBranch.goingIneff.toLocaleString('en-IN'), 'Bucket D (9–12 m) — watch these')}
-    ${kpiTile('c-purple','Rolled Over', myBranch.rolledOver.toLocaleString('en-IN'), 'eligible accounts with marks so far')}
+    ${kpiTile('c-blue','Efficiency', myBranch.effPct.toFixed(1)+'%', 'Efficient ÷ Standard Accounts', 'efficient')}
+    ${kpiTile('c-teal','Standard Accounts', myBranch.standard.toLocaleString('en-IN'), 'Total − NPA', 'standard')}
+    ${kpiTile('c-green','Efficient Accounts', myBranch.efficient.toLocaleString('en-IN'), 'not yet due for rollover', 'efficient')}
+    ${kpiTile('c-orange','Inefficient Accounts', myBranch.inefficient.toLocaleString('en-IN'), 'campaign-eligible, overdue 9+ m', 'inefficient')}
+    ${kpiTile('c-red','Going-to-Inefficient', myBranch.goingIneff.toLocaleString('en-IN'), 'Bucket D (9–12 m) — watch these', 'goingIneff')}
+    ${kpiTile('c-purple','Rolled Over', myBranch.rolledOver.toLocaleString('en-IN'), 'eligible accounts with marks so far', 'rolledOver')}
   </div>`;
   const headCard = `<div class="hgd-card" style="margin-bottom:14px">
     <div class="hgd-section-label">${esc(myBranch.branch)} — Your Branch<span class="hgd-sub">Sol ${esc(myBranch.sol)} · as on ${esc(HGD_DATA.asOnDate||'')}</span></div>
@@ -9243,19 +9273,24 @@ function renderHgdView(){
   const marksCard = `<div class="hgd-card" style="margin-bottom:14px">
     <div class="hgd-section-label">Campaign Scoring<span class="hgd-sub">your branch only</span></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:10px">
-      ${kpiTile('c-green','Marks Obtained', '+'+myBranch.positiveMarks.toLocaleString('en-IN'), myBranch.rolledOver.toLocaleString('en-IN')+' account(s) rolled over')}
-      ${kpiTile('c-red','Negative Marks', myBranch.negativeMarks.toLocaleString('en-IN'), myBranch.slipped.toLocaleString('en-IN')+' account(s) slipped to NPA mid-campaign')}
-      ${kpiTile('c-blue','Actual Marks', myBranch.marksObtained.toLocaleString('en-IN'), 'net score — obtained + negative')}
+      ${kpiTile('c-green','Marks Obtained', '+'+myBranch.positiveMarks.toLocaleString('en-IN'), myBranch.rolledOver.toLocaleString('en-IN')+' account(s) rolled over', 'rolledOver')}
+      ${kpiTile('c-red','Negative Marks', myBranch.negativeMarks.toLocaleString('en-IN'), myBranch.slipped.toLocaleString('en-IN')+' account(s) slipped to NPA mid-campaign', 'negative')}
+      ${kpiTile('c-blue','Actual Marks', myBranch.marksObtained.toLocaleString('en-IN'), 'net score — obtained + negative', 'actual')}
     </div>
   </div>`;
   const bucketCard = `<div class="hgd-card" style="margin-bottom:14px">
     <div class="hgd-section-label">Age-Wise Split<span class="hgd-sub">your branch's own eligible accounts</span></div>
     <div style="margin-top:12px">${hgdBucketDonut(myBranch)}</div>
   </div>`;
-  const acctCard = `<div class="hgd-card">
-    <div class="hgd-section-label">Account-Wise Detail<span class="hgd-sub" id="hgdAcctCount"></span>
-      <button type="button" class="hgd-btn" onclick="dlExportHgdAccountWise()">${EXPORT_XL_ICON} Export</button>
+  const catDef = hgdCategoryFilter ? HGD_CATEGORY_DEFS[hgdCategoryFilter] : null;
+  const acctCard = `<div class="hgd-card" id="hgdAcctCard">
+    <div class="hgd-section-label">${catDef ? esc(catDef.label) : 'Account-Wise Detail'}<span class="hgd-sub" id="hgdAcctCount"></span>
+      <div style="display:flex;gap:8px">
+        ${catDef ? `<button type="button" class="hgd-btn-ghost" onclick="clearHgdCategoryFilter()">✕ Clear filter</button>` : ''}
+        <button type="button" class="hgd-btn" onclick="dlExportHgdAccountWise()">${EXPORT_XL_ICON} Export</button>
+      </div>
     </div>
+    ${catDef ? `<div style="font-size:11px;color:var(--hgd-text-mute);margin-top:4px">${esc(catDef.sub)}</div>` : ''}
     <input type="text" class="hgd-input" style="width:100%;max-width:320px;margin-top:10px" placeholder="Search account no. or name…" value="${esc(hgdSearch)}" oninput="onHgdSearchInput(this)">
     <div style="overflow-x:auto;margin-top:8px;max-height:360px;overflow-y:auto">
       <table class="hgd-table" id="hgdAcctTableHead">
