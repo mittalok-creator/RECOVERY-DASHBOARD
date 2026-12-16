@@ -1845,6 +1845,8 @@ html,body{overscroll-behavior:none}
 .hgd-wrap table.hgd-table th.tal{ text-align:left; }
 .hgd-wrap table.hgd-table td{ text-align:right; padding:8px 10px; border-bottom:1px solid var(--hgd-border); color:var(--hgd-text); white-space:nowrap; }
 .hgd-wrap table.hgd-table td.tal{ text-align:left; white-space:normal; }
+.hgd-wrap table.hgd-table tbody tr[onclick]{ cursor:pointer; }
+.hgd-wrap table.hgd-table tbody tr[onclick]:hover{ background:#F0F5FF; }
 .hgd-wrap .hgd-btn,.hgd-wrap .hgd-btn-ghost{ border-radius:8px; padding:6px 13px; font-size:12px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
 .hgd-wrap .hgd-btn{ background:var(--hgd-blue); color:#fff; border:none; }
 .hgd-wrap .hgd-btn:hover{ background:var(--hgd-blue-dark); }

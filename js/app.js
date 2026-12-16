@@ -9044,6 +9044,7 @@ window.renderPnpaSlipView = renderPnpaSlipView;
 const HGD = {SOL:0, BRANCH:1, ACCT:2, NAME:3, OS:4, BUCKET:5, MARKS_ALLOTTED:6, MARKS_OBTAINED:7, STATUS:8, ELIGIBLE:9, NPA:10};
 const HGD_BUCKET_ORDER = ['33-36','24-33','12-24','9-12'];
 const HGD_BUCKET_LABEL = {'33-36':'A · 33–36 m (Mar ’27)', '24-33':'B · 24–33 m', '12-24':'C · 12–24 m', '9-12':'D · 9–12 m'};
+const HGD_BUCKET_SHORT = {'33-36':'A', '24-33':'B', '12-24':'C', '9-12':'D'};
 const HGD_BUCKET_MARKS = {'33-36':12, '24-33':10, '12-24':8, '9-12':6};
 
 let HGD_DATA = null, __hgdFailed = false, __hgdLoading = false;
@@ -9130,11 +9131,11 @@ function hgdRenderAccountTable(){
   const countEl = document.getElementById('hgdAcctCount');
   if(!body) return;
   const rows = hgdMyAccountRows();
-  body.innerHTML = rows.length ? rows.map(r=>`<tr>
+  body.innerHTML = rows.length ? rows.map(r=>`<tr onclick="showHgdAcctDetail('${esc(String(r[HGD.ACCT]))}')">
     <td class="tal">${esc(r[HGD.ACCT])}</td>
     <td class="tal">${esc(r[HGD.NAME]||'—')}</td>
     <td>${fmtCr(r[HGD.OS])}</td>
-    <td>${esc(r[HGD.BUCKET]==='0-9' ? '—' : (HGD_BUCKET_LABEL[r[HGD.BUCKET]]||r[HGD.BUCKET]).split(' ')[0])}</td>
+    <td>${esc(HGD_BUCKET_SHORT[r[HGD.BUCKET]] || (r[HGD.BUCKET]==='0-9'?'—':r[HGD.BUCKET]) || '—')}</td>
     <td>${r[HGD.MARKS_ALLOTTED]}</td>
     <td style="${r[HGD.MARKS_OBTAINED]>0?'color:var(--hgd-green);font-weight:700':''}">${r[HGD.MARKS_OBTAINED]}</td>
     <td>${esc(r[HGD.STATUS])}</td>
@@ -9143,6 +9144,37 @@ function hgdRenderAccountTable(){
   if(countEl) countEl.textContent = rows.length.toLocaleString('en-IN') + ' account(s)';
 }
 window.hgdRenderAccountTable = hgdRenderAccountTable;
+// Row click opens the same generic Quick Account Detail modal
+// showBranchCard() already uses -- mirrors NPA-DASHBOARD's own
+// showHgdAcctDetail() (same field set, same kccovAddressFor() lookup
+// against the already cross-origin-loaded NPA book). A real report from
+// Alok, 2026-12-15: the account-wise table showed numbers but clicking a
+// row did nothing -- these rows carried no onclick at all.
+function showHgdAcctDetail(acctNo){
+  if(!HGD_DATA || !HGD_DATA.rows) return;
+  const row = HGD_DATA.rows.find(r=>String(r[HGD.ACCT])===String(acctNo));
+  if(!row) return;
+  const plain = (label,val) => [label, (val!==null && val!==undefined && val!=='') ? esc(val) : null];
+  const bucketLabel = row[HGD.BUCKET]==='0-9' ? 'Too new (0–9 m)' : (HGD_BUCKET_LABEL[row[HGD.BUCKET]] || null);
+  const standing = row[HGD.NPA]==='Y' ? 'NPA — excluded from campaign' : (row[HGD.ELIGIBLE]==='Y' ? 'Campaign Eligible' : 'Too new, not yet eligible');
+  const address = kccovAddressFor(row[HGD.ACCT]);
+  const fields = [
+    plain('Branch', row[HGD.BRANCH]),
+    plain('Sol ID', row[HGD.SOL]),
+    plain('Outstanding', fmtCr(row[HGD.OS])),
+    plain('Standing', standing),
+    plain('Age Bucket', bucketLabel),
+    plain('Marks Allotted', row[HGD.MARKS_ALLOTTED]),
+    plain('Marks Obtained', row[HGD.MARKS_OBTAINED]),
+    plain('Campaign Status', row[HGD.STATUS]),
+    plain('Address', address),
+  ];
+  document.getElementById('quickAcctTitle').textContent = row[HGD.NAME] || '—';
+  document.getElementById('quickAcctSub').innerHTML = `A/c ${esc(row[HGD.ACCT])} &middot; Har Ghar Dastak`;
+  document.getElementById('quickAcctGrid').innerHTML = fields.map(([k,v])=>`<div><div class="k">${esc(k)}</div><div class="v">${v!==null?v:'—'}</div></div>`).join('');
+  document.getElementById('quickAcctModalOverlay').classList.add('show');
+}
+window.showHgdAcctDetail = showHgdAcctDetail;
 
 function renderHgdView(){
   const el = document.getElementById('hgdArea');
