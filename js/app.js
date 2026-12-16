@@ -9118,13 +9118,35 @@ function hgdBucketDonut(o){
 let hgdSearch = '';
 function onHgdSearchInput(el){ hgdSearch = el.value; hgdRenderAccountTable(); }
 window.onHgdSearchInput = onHgdSearchInput;
+let hgdAcctSort = {key:'acctNo', dir:'asc'};
+// HGD rows are plain index-based arrays (see the HGD map above), not
+// objects -- mirrors NPA-DASHBOARD's own HGD_ACCT_SORT_KEYS/
+// hgdSortAccountRows() exactly (Bucket/Standing left out on purpose,
+// same reasoning as there: derived display strings, no real sort order).
+const HGD_ACCT_SORT_KEYS = { acctNo:HGD.ACCT, name:HGD.NAME, os:HGD.OS, marksAllotted:HGD.MARKS_ALLOTTED, marksObtained:HGD.MARKS_OBTAINED, status:HGD.STATUS };
+function hgdSortAccountRows(rows, sort){
+  if(!sort || !sort.key) return rows;
+  const idx = HGD_ACCT_SORT_KEYS[sort.key];
+  if(idx==null) return rows;
+  const dir = sort.dir;
+  return [...rows].sort((a,b)=>{
+    let av=a[idx], bv=b[idx];
+    if(typeof av==='string') av=av.toLowerCase();
+    if(typeof bv==='string') bv=bv.toLowerCase();
+    if(av<bv) return dir==='asc'?-1:1;
+    if(av>bv) return dir==='asc'?1:-1;
+    return 0;
+  });
+}
+function sortHgdAcctBy(key){ hgdAcctSort = nextSort(hgdAcctSort, key); hgdRenderAccountTable(); }
+window.sortHgdAcctBy = sortHgdAcctBy;
 function hgdMyAccountRows(){
   const mySolId = loggedInSolId();
   if(!HGD_DATA || !mySolId) return [];
   let rows = HGD_DATA.rows.filter(r=>String(r[HGD.SOL])===String(mySolId));
   const q = hgdSearch.trim().toLowerCase();
   if(q) rows = rows.filter(r=> String(r[HGD.ACCT]).toLowerCase().includes(q) || String(r[HGD.NAME]||'').toLowerCase().includes(q));
-  return rows;
+  return hgdSortAccountRows(rows, hgdAcctSort);
 }
 function hgdRenderAccountTable(){
   const body = document.getElementById('hgdAcctTableBody');
@@ -9142,6 +9164,7 @@ function hgdRenderAccountTable(){
     <td${r[HGD.NPA]==='Y'?' style="color:var(--hgd-red);font-weight:700"':''}>${r[HGD.NPA]==='Y'?'NPA':(r[HGD.ELIGIBLE]==='Y'?'Eligible':'Too new')}</td>
   </tr>`).join('') : `<tr><td colspan="8" style="text-align:center;color:var(--hgd-text-mute);padding:20px">No account matches this search.</td></tr>`;
   if(countEl) countEl.textContent = rows.length.toLocaleString('en-IN') + ' account(s)';
+  updateSortIcons('hgdAcctTableHead', hgdAcctSort);
 }
 window.hgdRenderAccountTable = hgdRenderAccountTable;
 // Row click opens the same generic Quick Account Detail modal
@@ -9231,10 +9254,16 @@ function renderHgdView(){
     </div>
     <input type="text" class="hgd-input" style="width:100%;max-width:320px;margin-top:10px" placeholder="Search account no. or name…" value="${esc(hgdSearch)}" oninput="onHgdSearchInput(this)">
     <div style="overflow-x:auto;margin-top:8px;max-height:360px;overflow-y:auto">
-      <table class="hgd-table">
+      <table class="hgd-table" id="hgdAcctTableHead">
         <thead><tr>
-          <th class="tal">Account No</th><th class="tal">Name</th><th>O/S</th><th>Bucket</th>
-          <th>Marks Allotted</th><th>Marks Obtained</th><th>Status</th><th>Standing</th>
+          <th class="tal sortable" data-key="acctNo" onclick="sortHgdAcctBy('acctNo')">Account No<span class="hgd-sort-ic">▾</span></th>
+          <th class="tal sortable" data-key="name" onclick="sortHgdAcctBy('name')">Name<span class="hgd-sort-ic">▾</span></th>
+          <th class="sortable" data-key="os" onclick="sortHgdAcctBy('os')">O/S<span class="hgd-sort-ic">▾</span></th>
+          <th>Bucket</th>
+          <th class="sortable" data-key="marksAllotted" onclick="sortHgdAcctBy('marksAllotted')">Marks Allotted<span class="hgd-sort-ic">▾</span></th>
+          <th class="sortable" data-key="marksObtained" onclick="sortHgdAcctBy('marksObtained')">Marks Obtained<span class="hgd-sort-ic">▾</span></th>
+          <th class="sortable" data-key="status" onclick="sortHgdAcctBy('status')">Status<span class="hgd-sort-ic">▾</span></th>
+          <th>Standing</th>
         </tr></thead>
         <tbody id="hgdAcctTableBody"></tbody>
       </table>
