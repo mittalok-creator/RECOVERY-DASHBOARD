@@ -6335,8 +6335,8 @@ const SLIPPAGE_DL_EXPORTS = [
    section), which is safe here for the same reason noted above
    KCC_DL_EXPORTS elsewhere in this file -- only referenced inside
    function bodies, called well after the whole script has run once. ---------- */
-const HGD_ACC_HEADERS = ['Sol','Branch','Account No','Account Name','Outstanding','Bucket','Marks Allotted','Marks Obtained','Status','Eligible','NPA'];
-const HGD_ACC_WIDTHS = [8,20,16,30,16,16,13,14,14,10,8];
+const HGD_ACC_HEADERS = ['Sol','Branch','Account No','Account Name','Outstanding','Sanction Limit','Drawing Power','Under Sanction Limit','Under Drawing Limit','Bucket','Marks Allotted','Marks Obtained','Status','Eligible','NPA'];
+const HGD_ACC_WIDTHS = [8,20,16,30,16,15,15,18,18,16,13,14,14,10,8];
 function dlWriteHgdAccountSheet(ws, rows){
   const hRow = ws.getRow(1);
   HGD_ACC_HEADERS.forEach((h,i)=>{ hRow.getCell(i+1).value = h; });
@@ -6346,10 +6346,15 @@ function dlWriteHgdAccountSheet(ws, rows){
     setIdCell(row.getCell(1), r[HGD.SOL]); row.getCell(2).value = r[HGD.BRANCH];
     setIdCell(row.getCell(3), r[HGD.ACCT]); row.getCell(4).value = r[HGD.NAME];
     row.getCell(5).value = Number(r[HGD.OS])||0; row.getCell(5).numFmt = '0.00';
-    row.getCell(6).value = HGD_BUCKET_LABEL[r[HGD.BUCKET]] || r[HGD.BUCKET] || '—';
-    row.getCell(7).value = Number(r[HGD.MARKS_ALLOTTED])||0;
-    row.getCell(8).value = Number(r[HGD.MARKS_OBTAINED])||0;
-    row.getCell(9).value = r[HGD.STATUS]; row.getCell(10).value = r[HGD.ELIGIBLE]; row.getCell(11).value = r[HGD.NPA];
+    row.getCell(6).value = Number(r[HGD.SANC_LIMIT])||0; row.getCell(6).numFmt = '0.00';
+    row.getCell(7).value = Number(r[HGD.DRAWING_POWER])||0; row.getCell(7).numFmt = '0.00';
+    const eligNotNpa = r[HGD.ELIGIBLE]==='Y' && r[HGD.NPA]!=='Y';
+    row.getCell(8).value = eligNotNpa && r[HGD.SANC_LIMIT]>r[HGD.OS] ? 'Y' : 'N';
+    row.getCell(9).value = eligNotNpa && r[HGD.DRAWING_POWER]>r[HGD.OS] ? 'Y' : 'N';
+    row.getCell(10).value = HGD_BUCKET_LABEL[r[HGD.BUCKET]] || r[HGD.BUCKET] || '—';
+    row.getCell(11).value = Number(r[HGD.MARKS_ALLOTTED])||0;
+    row.getCell(12).value = Number(r[HGD.MARKS_OBTAINED])||0;
+    row.getCell(13).value = r[HGD.STATUS]; row.getCell(14).value = r[HGD.ELIGIBLE]; row.getCell(15).value = r[HGD.NPA];
     if(ri % 2 === 1){
       for(let fc=1; fc<=HGD_ACC_HEADERS.length; fc++){ row.getCell(fc).fill = {type:'pattern',pattern:'solid',fgColor:{argb:'FFF2F5F3'}}; }
     }
@@ -6357,8 +6362,8 @@ function dlWriteHgdAccountSheet(ws, rows){
   ws.columns.forEach((col,i)=>{ col.width = HGD_ACC_WIDTHS[i]; });
   if(rows.length){ ws.autoFilter = { from:{row:1,column:1}, to:{row:rows.length+1,column:HGD_ACC_HEADERS.length} }; }
 }
-const HGD_BR_HEADERS = ['Sol','Branch','Total A/c','Standard','Efficient','Inefficient','Efficiency %','Going-to-Inefficient','Marks Potential','Marks Obtained (Net)','Rolled Over','Negative Marks','Slipped to NPA','NPA','O/S Eligible (Cr)'];
-const HGD_BR_WIDTHS = [8,22,12,12,12,12,13,19,15,17,12,14,14,10,16];
+const HGD_BR_HEADERS = ['Sol','Branch','Group','Total A/c','Standard','Efficient','Inefficient','Efficiency %','Going-to-Inefficient','Marks Potential','Marks Obtained (Net)','Rolled Over','Negative Marks','Slipped to NPA','NPA','O/S Eligible (Cr)','Under Sanction Limit A/c','Under Sanction Limit O/S (Cr)','Under Drawing Limit A/c','Under Drawing Limit O/S (Cr)'];
+const HGD_BR_WIDTHS = [8,22,10,12,12,12,12,13,19,15,17,12,14,14,10,16,18,22,18,22];
 function dlWriteHgdBranchSheet(ws, rows){
   const hRow = ws.getRow(1);
   HGD_BR_HEADERS.forEach((h,i)=>{ hRow.getCell(i+1).value = h; });
@@ -6366,14 +6371,19 @@ function dlWriteHgdBranchSheet(ws, rows){
   rows.forEach((b, ri)=>{
     const row = ws.getRow(ri+2);
     setIdCell(row.getCell(1), b.sol); row.getCell(2).value = b.branch;
-    row.getCell(3).value = b.total; row.getCell(4).value = b.standard;
-    row.getCell(5).value = b.efficient; row.getCell(6).value = b.inefficient;
-    row.getCell(7).value = Math.round((b.effPct||0)*100)/100; row.getCell(7).numFmt = '0.00';
-    row.getCell(8).value = b.goingIneff||0;
-    row.getCell(9).value = b.marksAllotted; row.getCell(10).value = b.marksObtained;
-    row.getCell(11).value = b.rolledOver||0; row.getCell(12).value = b.negativeMarks||0;
-    row.getCell(13).value = b.slipped||0; row.getCell(14).value = b.npa;
-    row.getCell(15).value = Math.round((b.osEligible||0)/10000000*100)/100; row.getCell(15).numFmt = '0.00';
+    row.getCell(3).value = b.group ? 'Group '+b.group : '—';
+    row.getCell(4).value = b.total; row.getCell(5).value = b.standard;
+    row.getCell(6).value = b.efficient; row.getCell(7).value = b.inefficient;
+    row.getCell(8).value = Math.round((b.effPct||0)*100)/100; row.getCell(8).numFmt = '0.00';
+    row.getCell(9).value = b.goingIneff||0;
+    row.getCell(10).value = b.marksAllotted; row.getCell(11).value = b.marksObtained;
+    row.getCell(12).value = b.rolledOver||0; row.getCell(13).value = b.negativeMarks||0;
+    row.getCell(14).value = b.slipped||0; row.getCell(15).value = b.npa;
+    row.getCell(16).value = Math.round((b.osEligible||0)/10000000*100)/100; row.getCell(16).numFmt = '0.00';
+    row.getCell(17).value = b.underSanctionCount||0;
+    row.getCell(18).value = Math.round((b.underSanctionOs||0)/10000000*100)/100; row.getCell(18).numFmt = '0.00';
+    row.getCell(19).value = b.underDrawingCount||0;
+    row.getCell(20).value = Math.round((b.underDrawingOs||0)/10000000*100)/100; row.getCell(20).numFmt = '0.00';
     if(ri % 2 === 1){
       for(let fc=1; fc<=HGD_BR_HEADERS.length; fc++){ row.getCell(fc).fill = {type:'pattern',pattern:'solid',fgColor:{argb:'FFF2F5F3'}}; }
     }
@@ -9042,11 +9052,18 @@ window.renderPnpaSlipView = renderPnpaSlipView;
    Negative Marks/Actual Marks mirror the production site exactly,
    including the "not tracked yet" placeholder for negative marks
    (NPA-slippage scoring still undefined as of 2026-12-15). */
-const HGD = {SOL:0, BRANCH:1, ACCT:2, NAME:3, OS:4, BUCKET:5, MARKS_ALLOTTED:6, MARKS_OBTAINED:7, STATUS:8, ELIGIBLE:9, NPA:10};
+const HGD = {SOL:0, BRANCH:1, ACCT:2, NAME:3, OS:4, BUCKET:5, MARKS_ALLOTTED:6, MARKS_OBTAINED:7, STATUS:8, ELIGIBLE:9, NPA:10, SANC_LIMIT:11, DRAWING_POWER:12};
 const HGD_BUCKET_ORDER = ['33-36','24-33','12-24','9-12'];
 const HGD_BUCKET_LABEL = {'33-36':'A · 33–36 m (Mar ’27)', '24-33':'B · 24–33 m', '12-24':'C · 12–24 m', '9-12':'D · 9–12 m'};
 const HGD_BUCKET_SHORT = {'33-36':'A', '24-33':'B', '12-24':'C', '9-12':'D'};
 const HGD_BUCKET_MARKS = {'33-36':12, '24-33':10, '12-24':8, '9-12':6};
+// Har Ghar Dastak 2.0 peer-comparison Groups -- mirrors NPA-DASHBOARD's own
+// HGD_BRANCH_GROUP exactly (same fixed Sol-ID -> group lookup, see its
+// comment there for the source/reasoning). Used here only to show a
+// branch its own peer tier (headCard below) -- no cross-branch ranking
+// table on this single-branch portal.
+const HGD_BRANCH_GROUP = {9270:1, 9271:3, 9272:3, 9273:4, 9274:1, 9275:5, 9276:2, 9277:2, 9278:1, 9279:1, 9280:5, 9281:5, 9282:5, 9284:1, 9285:1, 9286:1, 9287:4, 9288:2, 9289:2, 9290:4, 9291:2, 9292:2, 9293:2, 9294:3, 9295:1, 9296:4, 9297:2, 9298:1, 9299:4, 9300:4, 9301:3, 9302:1, 9303:2, 9304:3, 9305:1, 9306:5, 9307:4, 9308:5, 9309:5, 9310:3, 9311:3, 9312:4, 9313:5, 9314:4, 9315:5, 9316:3, 9317:4, 9318:5, 9319:5, 9320:3, 9321:3, 9322:4, 9323:4, 9324:5, 9325:5};
+const HGD_GROUP_LABELS = {1:'Group 1 — largest branches', 2:'Group 2', 3:'Group 3', 4:'Group 4', 5:'Group 5 — smallest branches'};
 
 let HGD_DATA = null, __hgdFailed = false, __hgdLoading = false;
 function ensureHgdDataLoaded(onReady){
@@ -9066,7 +9083,7 @@ function hgdAggregateByBranch(rows){
   const map = new Map();
   for(const r of rows){
     const key = r[HGD.SOL];
-    if(!map.has(key)) map.set(key, { sol:r[HGD.SOL], branch:r[HGD.BRANCH], total:0, eligible:0, npa:0, marksAllotted:0, marksObtained:0, positiveMarks:0, negativeMarks:0, slipped:0, osEligible:0, rolledOver:0, bucketCounts:{} });
+    if(!map.has(key)) map.set(key, { sol:r[HGD.SOL], branch:r[HGD.BRANCH], group:HGD_BRANCH_GROUP[Number(r[HGD.SOL])]||null, total:0, eligible:0, npa:0, marksAllotted:0, marksObtained:0, positiveMarks:0, negativeMarks:0, slipped:0, osEligible:0, rolledOver:0, underSanctionCount:0, underSanctionOs:0, underDrawingCount:0, underDrawingOs:0, bucketCounts:{} });
     const b = map.get(key);
     b.total++;
     if(r[HGD.NPA]==='Y') b.npa++;
@@ -9080,6 +9097,12 @@ function hgdAggregateByBranch(rows){
       if(r[HGD.MARKS_OBTAINED]>0){ b.rolledOver++; b.positiveMarks += r[HGD.MARKS_OBTAINED]; }
       else if(r[HGD.MARKS_OBTAINED]<0){ b.slipped++; b.negativeMarks += r[HGD.MARKS_OBTAINED]; }
       b.bucketCounts[r[HGD.BUCKET]] = (b.bucketCounts[r[HGD.BUCKET]]||0) + 1;
+      // Under-Limit -- mirrors NPA-DASHBOARD's own hgdAggregateByBranch()
+      // comment (Alok, 2026-12-16, Har Ghar Dastak 2.0).
+      if(r[HGD.NPA]!=='Y'){
+        if(r[HGD.SANC_LIMIT] > r[HGD.OS]){ b.underSanctionCount++; b.underSanctionOs += r[HGD.OS]; }
+        if(r[HGD.DRAWING_POWER] > r[HGD.OS]){ b.underDrawingCount++; b.underDrawingOs += r[HGD.OS]; }
+      }
     }
   }
   const out = [...map.values()];
@@ -9140,6 +9163,8 @@ const HGD_CATEGORY_DEFS = {
   rolledOver:  { label:'Rolled Over Accounts',             sub:'eligible accounts with positive marks',         test:r=> r[HGD.ELIGIBLE]==='Y' && r[HGD.MARKS_OBTAINED]>0 },
   negative:    { label:'Slipped to NPA — Negative Marks',  sub:'eligible accounts with negative marks',         test:r=> r[HGD.ELIGIBLE]==='Y' && r[HGD.MARKS_OBTAINED]<0 },
   actual:      { label:'All Scored Accounts',              sub:'positive + negative marks so far',              test:r=> r[HGD.ELIGIBLE]==='Y' && r[HGD.MARKS_OBTAINED]!==0 },
+  underSanction: { label:'Under Sanction Limit',           sub:'eligible accounts where Sanction Limit > Outstanding', test:r=> r[HGD.ELIGIBLE]==='Y' && r[HGD.NPA]!=='Y' && r[HGD.SANC_LIMIT]>r[HGD.OS] },
+  underDrawing:  { label:'Under Drawing Limit',            sub:'eligible accounts where Drawing Power > Outstanding',  test:r=> r[HGD.ELIGIBLE]==='Y' && r[HGD.NPA]!=='Y' && r[HGD.DRAWING_POWER]>r[HGD.OS] },
 };
 let hgdCategoryFilter = null;
 function setHgdCategoryFilter(cat){ hgdCategoryFilter = cat; hgdSearch = ''; renderHgdView(); const el=document.getElementById('hgdAcctCard'); if(el) el.scrollIntoView({behavior:'smooth', block:'nearest'}); }
@@ -9151,7 +9176,7 @@ let hgdAcctSort = {key:'acctNo', dir:'asc'};
 // objects -- mirrors NPA-DASHBOARD's own HGD_ACCT_SORT_KEYS/
 // hgdSortAccountRows() exactly (Bucket/Standing left out on purpose,
 // same reasoning as there: derived display strings, no real sort order).
-const HGD_ACCT_SORT_KEYS = { acctNo:HGD.ACCT, name:HGD.NAME, os:HGD.OS, marksAllotted:HGD.MARKS_ALLOTTED, marksObtained:HGD.MARKS_OBTAINED, status:HGD.STATUS };
+const HGD_ACCT_SORT_KEYS = { acctNo:HGD.ACCT, name:HGD.NAME, os:HGD.OS, sancLimit:HGD.SANC_LIMIT, drawingPower:HGD.DRAWING_POWER, marksAllotted:HGD.MARKS_ALLOTTED, marksObtained:HGD.MARKS_OBTAINED, status:HGD.STATUS };
 function hgdSortAccountRows(rows, sort){
   if(!sort || !sort.key) return rows;
   const idx = HGD_ACCT_SORT_KEYS[sort.key];
@@ -9183,16 +9208,22 @@ function hgdRenderAccountTable(){
   const countEl = document.getElementById('hgdAcctCount');
   if(!body) return;
   const rows = hgdMyAccountRows();
-  body.innerHTML = rows.length ? rows.map(r=>`<tr onclick="showHgdAcctDetail('${esc(String(r[HGD.ACCT]))}')">
+  body.innerHTML = rows.length ? rows.map(r=>{
+    const underSanc = r[HGD.ELIGIBLE]==='Y' && r[HGD.NPA]!=='Y' && r[HGD.SANC_LIMIT]>r[HGD.OS];
+    const underDp = r[HGD.ELIGIBLE]==='Y' && r[HGD.NPA]!=='Y' && r[HGD.DRAWING_POWER]>r[HGD.OS];
+    return `<tr onclick="showHgdAcctDetail('${esc(String(r[HGD.ACCT]))}')">
     <td class="tal">${esc(r[HGD.ACCT])}</td>
     <td class="tal">${esc(r[HGD.NAME]||'—')}</td>
     <td>${fmtCr(r[HGD.OS])}</td>
+    <td${underSanc?' style="color:var(--hgd-blue);font-weight:700"':''}>${fmtCr(r[HGD.SANC_LIMIT])}</td>
+    <td${underDp?' style="color:var(--hgd-blue);font-weight:700"':''}>${fmtCr(r[HGD.DRAWING_POWER])}</td>
     <td>${esc(HGD_BUCKET_SHORT[r[HGD.BUCKET]] || (r[HGD.BUCKET]==='0-9'?'—':r[HGD.BUCKET]) || '—')}</td>
     <td>${r[HGD.MARKS_ALLOTTED]}</td>
     <td style="${r[HGD.MARKS_OBTAINED]>0?'color:var(--hgd-green);font-weight:700':''}">${r[HGD.MARKS_OBTAINED]}</td>
     <td>${esc(r[HGD.STATUS])}</td>
     <td${r[HGD.NPA]==='Y'?' style="color:var(--hgd-red);font-weight:700"':''}>${r[HGD.NPA]==='Y'?'NPA':(r[HGD.ELIGIBLE]==='Y'?'Eligible':'Too new')}</td>
-  </tr>`).join('') : `<tr><td colspan="8" style="text-align:center;color:var(--hgd-text-mute);padding:20px">No account matches this search.</td></tr>`;
+  </tr>`;
+  }).join('') : `<tr><td colspan="10" style="text-align:center;color:var(--hgd-text-mute);padding:20px">No account matches this search.</td></tr>`;
   if(countEl) countEl.textContent = rows.length.toLocaleString('en-IN') + ' account(s)';
   updateSortIcons('hgdAcctTableHead', hgdAcctSort);
 }
@@ -9211,10 +9242,20 @@ function showHgdAcctDetail(acctNo){
   const bucketLabel = row[HGD.BUCKET]==='0-9' ? 'Too new (0–9 m)' : (HGD_BUCKET_LABEL[row[HGD.BUCKET]] || null);
   const standing = row[HGD.NPA]==='Y' ? 'NPA — excluded from campaign' : (row[HGD.ELIGIBLE]==='Y' ? 'Campaign Eligible' : 'Too new, not yet eligible');
   const address = kccovAddressFor(row[HGD.ACCT]);
+  const group = HGD_BRANCH_GROUP[Number(row[HGD.SOL])];
+  const eligNotNpa = row[HGD.ELIGIBLE]==='Y' && row[HGD.NPA]!=='Y';
+  const underLimitNote = eligNotNpa ? [
+    row[HGD.SANC_LIMIT]>row[HGD.OS] ? 'Sanction' : null,
+    row[HGD.DRAWING_POWER]>row[HGD.OS] ? 'Drawing Power' : null,
+  ].filter(Boolean).join(' + ') || 'No' : null;
   const fields = [
     plain('Branch', row[HGD.BRANCH]),
     plain('Sol ID', row[HGD.SOL]),
+    plain('Group', group ? HGD_GROUP_LABELS[group] : null),
     plain('Outstanding', fmtCr(row[HGD.OS])),
+    plain('Sanction Limit', row[HGD.SANC_LIMIT] ? fmtCr(row[HGD.SANC_LIMIT]) : null),
+    plain('Drawing Power', row[HGD.DRAWING_POWER] ? fmtCr(row[HGD.DRAWING_POWER]) : null),
+    plain('Under-Limit', underLimitNote),
     plain('Standing', standing),
     plain('Age Bucket', bucketLabel),
     plain('Marks Allotted', row[HGD.MARKS_ALLOTTED]),
@@ -9268,7 +9309,7 @@ function renderHgdView(){
   </div>`;
   const headCard = `<div class="hgd-card" style="margin-bottom:14px">
     <div class="hgd-section-label">${esc(myBranch.branch)} — Your Branch<span class="hgd-sub">Sol ${esc(myBranch.sol)} · as on ${esc(HGD_DATA.asOnDate||'')}</span></div>
-    <div style="font-size:11px;color:var(--hgd-text-mute);margin-top:6px">${myBranch.total.toLocaleString('en-IN')} total KCC accounts · O/S at stake ${fmtCr(myBranch.osEligible)}</div>
+    <div style="font-size:11px;color:var(--hgd-text-mute);margin-top:6px">${myBranch.total.toLocaleString('en-IN')} total KCC accounts · O/S at stake ${fmtCr(myBranch.osEligible)}${myBranch.group ? ' · '+esc(HGD_GROUP_LABELS[myBranch.group]) : ''}</div>
   </div>`;
   const marksCard = `<div class="hgd-card" style="margin-bottom:14px">
     <div class="hgd-section-label">Campaign Scoring<span class="hgd-sub">your branch only</span></div>
@@ -9276,6 +9317,16 @@ function renderHgdView(){
       ${kpiTile('c-green','Marks Obtained', '+'+myBranch.positiveMarks.toLocaleString('en-IN'), myBranch.rolledOver.toLocaleString('en-IN')+' account(s) rolled over', 'rolledOver')}
       ${kpiTile('c-red','Negative Marks', myBranch.negativeMarks.toLocaleString('en-IN'), myBranch.slipped.toLocaleString('en-IN')+' account(s) slipped to NPA mid-campaign', 'negative')}
       ${kpiTile('c-blue','Actual Marks', myBranch.marksObtained.toLocaleString('en-IN'), 'net score — obtained + negative', 'actual')}
+    </div>
+  </div>`;
+  // Under-Limit -- mirrors NPA-DASHBOARD's own limitRow (Alok, 2026-12-16,
+  // Har Ghar Dastak 2.0): Sanction Limit and Drawing Power give two
+  // different "room to lend more" pictures, shown side by side.
+  const limitCard = `<div class="hgd-card" style="margin-bottom:14px">
+    <div class="hgd-section-label">Under-Limit — Room to Lend More<span class="hgd-sub">your branch · eligible, not-NPA accounts only</span></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:10px">
+      ${kpiTile('c-teal','Under Sanction Limit', myBranch.underSanctionCount.toLocaleString('en-IN'), fmtCr(myBranch.underSanctionOs)+' O/S · Sanction Limit > O/S', 'underSanction')}
+      ${kpiTile('c-blue','Under Drawing Limit', myBranch.underDrawingCount.toLocaleString('en-IN'), fmtCr(myBranch.underDrawingOs)+' O/S · Drawing Power > O/S', 'underDrawing')}
     </div>
   </div>`;
   const bucketCard = `<div class="hgd-card" style="margin-bottom:14px">
@@ -9298,6 +9349,8 @@ function renderHgdView(){
           <th class="tal sortable" data-key="acctNo" onclick="sortHgdAcctBy('acctNo')">Account No<span class="hgd-sort-ic">▾</span></th>
           <th class="tal sortable" data-key="name" onclick="sortHgdAcctBy('name')">Name<span class="hgd-sort-ic">▾</span></th>
           <th class="sortable" data-key="os" onclick="sortHgdAcctBy('os')">O/S<span class="hgd-sort-ic">▾</span></th>
+          <th class="sortable" data-key="sancLimit" onclick="sortHgdAcctBy('sancLimit')">Sanction Limit<span class="hgd-sort-ic">▾</span></th>
+          <th class="sortable" data-key="drawingPower" onclick="sortHgdAcctBy('drawingPower')">Drawing Power<span class="hgd-sort-ic">▾</span></th>
           <th>Bucket</th>
           <th class="sortable" data-key="marksAllotted" onclick="sortHgdAcctBy('marksAllotted')">Marks Allotted<span class="hgd-sort-ic">▾</span></th>
           <th class="sortable" data-key="marksObtained" onclick="sortHgdAcctBy('marksObtained')">Marks Obtained<span class="hgd-sort-ic">▾</span></th>
@@ -9308,7 +9361,7 @@ function renderHgdView(){
       </table>
     </div>
   </div>`;
-  el.innerHTML = `<div class="hgd-wrap">${kpiRow}${headCard}${marksCard}${bucketCard}${acctCard}</div>`;
+  el.innerHTML = `<div class="hgd-wrap">${kpiRow}${headCard}${marksCard}${limitCard}${bucketCard}${acctCard}</div>`;
   hgdRenderAccountTable();
 }
 window.renderHgdView = renderHgdView;
