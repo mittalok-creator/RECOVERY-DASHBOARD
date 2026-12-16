@@ -1831,6 +1831,9 @@ html,body{overscroll-behavior:none}
 .hgd-wrap .hgd-section-label{ font-size:13px; font-weight:800; color:var(--hgd-title); text-transform:uppercase; letter-spacing:.03em; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
 .hgd-wrap .hgd-sub{ font-size:11px; color:var(--hgd-text-mute); font-weight:600; text-transform:none; letter-spacing:0; }
 .hgd-wrap .hgd-kpi{ border-radius:14px; padding:14px 16px; color:#fff; }
+.hgd-wrap .hgd-kpi[onclick]{ cursor:pointer; transition:transform .12s var(--ease),box-shadow .12s var(--ease); }
+.hgd-wrap .hgd-kpi[onclick]:hover{ transform:translateY(-2px); box-shadow:0 8px 18px rgba(21,49,107,.18); }
+.hgd-wrap .hgd-kpi[onclick]:active{ transform:translateY(0); }
 .hgd-wrap .hgd-kpi .hgd-kpi-label{ font-size:10.5px; text-transform:uppercase; font-weight:800; letter-spacing:.04em; opacity:.92; }
 .hgd-wrap .hgd-kpi .hgd-kpi-val{ font-size:23px; font-weight:800; margin-top:4px; }
 .hgd-wrap .hgd-kpi .hgd-kpi-sub{ font-size:11px; opacity:.88; margin-top:2px; }
