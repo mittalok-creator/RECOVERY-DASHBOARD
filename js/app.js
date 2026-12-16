@@ -6319,11 +6319,11 @@ function dlSlippageSourceRows(){
 }
 function dlExportSlippageTotal(){
   ensureSlippageDataForDl().then(()=>{
-    dlExportWorkbook([{name:'Slippage_Current_Month', rows: dlSlippageSourceRows()}], 'Slippage_Current_Month_' + dateToInputValue(new Date()) + '.xlsx');
+    dlExportWorkbook([{name:'Slippage_Current_FY', rows: dlSlippageSourceRows()}], 'Slippage_Current_FY_' + dateToInputValue(new Date()) + '.xlsx');
   }).catch(()=>{});
 }
 const SLIPPAGE_DL_EXPORTS = [
-  {id:'slippagetotal', title:'Total Slippage (Current Month)', desc:'Every account slipped to NPA so far this cycle, across every daily upload combined, for your own branch.', fn:'dlExportSlippageTotal', icon:DL_ICON_CAL_DAY, color:'rose'},
+  {id:'slippagetotal', title:'Total Slippage (Current FY)', desc:'Every account slipped to NPA so far this FY, per the latest Fresh Slippage upload, for your own branch.', fn:'dlExportSlippageTotal', icon:DL_ICON_CAL_DAY, color:'rose'},
 ];
 
 /* ---------- Download tab: Har Ghar Dastak exports -- a sixth
@@ -10486,18 +10486,24 @@ function resetSmaFilters(){
 }
 window.resetSmaFilters = resetSmaFilters;
 
-/* ---------- Slippage During Current Month -- read-only mirror of
-   NPA-DASHBOARD's own tab of the same name (2026-11-02). This portal has
-   no upload/Publish flow at all (see this file's own header comment), so
-   there's no upload box or Clear button here -- just data/slippage.json
-   fetched cross-origin like every other category above, filtered to the
-   logged-in branch straight off r[C.SOL_ID] the same direct way
-   smaFilteredRows()/dlSmaSourceRows() already do (these rows carry the
-   same C.* 28-column shape as DATA.npa.rows, not SR.*). Search (runSearch())
-   and the Application Form already see these accounts automatically via
-   DATA.otsBook (see that Map's own bootstrap comment near the top of this
-   file) -- this view is purely the "what's been tracked so far" display,
-   same as the main dashboard's own tab. ---------- */
+/* ---------- Slippage During Current FY -- read-only mirror of
+   NPA-DASHBOARD's own tab (originally "Current Month", 2026-11-02;
+   switched to Head Office's whole-bank "Fresh Slippage" FY-to-date export
+   and renamed to Current FY there on 2026-12-16, mirrored here the same
+   day). This portal has no upload/Publish flow at all (see this file's own
+   header comment), so there's no upload box or Clear button here -- just
+   data/slippage.json fetched cross-origin like every other category above,
+   filtered to the logged-in branch straight off r[C.SOL_ID] the same
+   direct way smaFilteredRows()/dlSmaSourceRows() already do (these rows
+   carry the same C.* 28-column shape as DATA.npa.rows, not SR.*). Search
+   (runSearch()) and the Application Form already see these accounts
+   automatically via DATA.otsBook (see that Map's own bootstrap comment
+   near the top of this file) -- this view is purely the "what's been
+   tracked so far" display, same as the main dashboard's own tab. Each
+   admin-side upload now REPLACES the whole FY-to-date list (it's a
+   consolidated HO export, not a daily delta) -- this read-only mirror just
+   shows whatever the latest published data/slippage.json holds, same as
+   it always has; no change needed here for that part. ---------- */
 let SLIPPAGE_DATA = null;
 function renderSlippageDashboard(){
   const el = document.getElementById('slippageArea');
@@ -10514,14 +10520,94 @@ function slippageLockedRows(){
   if(!solId) return rows;
   return rows.filter(r=>String(r[C.SOL_ID])===String(solId));
 }
+// Filters -- mirrors NPA-DASHBOARD's own Slippage filter toolbar
+// (2026-12-16), minus a Branch filter since this portal is already
+// branch-locked. All 4 compose (AND together); Name and Account No. share
+// one search box, same convention as the admin side. Options for every
+// dropdown are always built off the branch's own full list (before these
+// filters are applied), not whatever the others currently leave visible.
+let slippageDateFilter = '';
+let slippageMonthFilter = '';
+let slippageSchemeFilter = '';
+let slippageSearch = '';
+function setSlippageDateFilter(v){ slippageDateFilter = v; renderSlippageBody(); }
+window.setSlippageDateFilter = setSlippageDateFilter;
+function setSlippageMonthFilter(v){ slippageMonthFilter = v; renderSlippageBody(); }
+window.setSlippageMonthFilter = setSlippageMonthFilter;
+function setSlippageSchemeFilter(v){ slippageSchemeFilter = v; renderSlippageBody(); }
+window.setSlippageSchemeFilter = setSlippageSchemeFilter;
+function onSlippageSearchInput(el){ slippageSearch = el.value; renderSlippageBody(); }
+window.onSlippageSearchInput = onSlippageSearchInput;
+function resetSlippageFilters(){
+  slippageDateFilter=''; slippageMonthFilter=''; slippageSchemeFilter=''; slippageSearch='';
+  renderSlippageBody();
+}
+window.resetSlippageFilters = resetSlippageFilters;
+const SLIPPAGE_MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+function slippageMonthLabel(ym){ const parts=String(ym).split('-'); const y=parseInt(parts[0],10), m=parseInt(parts[1],10); return (SLIPPAGE_MONTH_NAMES[m-1]||'?')+' '+y; }
+function slippageMonthKeyOf(r){
+  const d = toDate(r[C.NPA_DT]);
+  return d ? (d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')) : '';
+}
+function slippageFilteredRows(allRows){
+  let rows = allRows;
+  if(slippageDateFilter) rows = rows.filter(r=>r[C.NPA_DT]===slippageDateFilter);
+  if(slippageMonthFilter) rows = rows.filter(r=>slippageMonthKeyOf(r)===slippageMonthFilter);
+  if(slippageSchemeFilter) rows = rows.filter(r=>r[C.SCHEME]===slippageSchemeFilter);
+  const q = slippageSearch.trim().toLowerCase();
+  if(q) rows = rows.filter(r=> String(r[C.ACCT_NO]||'').toLowerCase().includes(q) || String(r[C.NAME]||'').toLowerCase().includes(q));
+  return rows;
+}
 function renderSlippageBody(){
   const el = document.getElementById('slippageArea');
   if(!el) return;
-  const rows = slippageLockedRows();
+  const allRows = slippageLockedRows();
+  const rows = slippageFilteredRows(allRows);
   const totalOs = rows.reduce((a,r)=>a + (typeof r[C.OUTBAL]==='number'?r[C.OUTBAL]:0), 0);
 
+  const monthKeys = [...new Set(allRows.map(slippageMonthKeyOf).filter(Boolean))].sort();
+  const monthOptions = `<option value="">All Months</option>` +
+    monthKeys.map(k=>`<option value="${k}"${slippageMonthFilter===k?' selected':''}>${slippageMonthLabel(k)}</option>`).join('');
+  const dateKeysAll = [...new Set(allRows.map(r=>r[C.NPA_DT]).filter(Boolean))]
+    .sort((a,b)=>(toDate(b)?toDate(b).getTime():0) - (toDate(a)?toDate(a).getTime():0));
+  const dateOptions = `<option value="">All Dates</option>` +
+    dateKeysAll.map(k=>`<option value="${esc(k)}"${slippageDateFilter===k?' selected':''}>${esc(k)}</option>`).join('');
+  const schemeCounts = {};
+  allRows.forEach(r=>{ const s = r[C.SCHEME]||'(blank)'; schemeCounts[s] = (schemeCounts[s]||0)+1; });
+  const schemeKeysAll = Object.keys(schemeCounts).sort((a,b)=>a.localeCompare(b));
+  const schemeOptions = `<option value="">All Schemes</option>` +
+    schemeKeysAll.map(s=>`<option value="${esc(s)}"${slippageSchemeFilter===s?' selected':''}>${esc(s)} (${schemeCounts[s]})</option>`).join('');
+  const toolbar = `<div class="chart-card kccov-filter-card">
+    <div class="chart-card-head-row" style="margin-top:0">
+      <div class="section-label">Filters</div>
+      <div style="display:flex;gap:8px;flex-shrink:0;margin-top:1px">
+        <button type="button" class="section-search-btn" onclick="resetSlippageFilters()" title="Reset all filters" aria-label="Reset all filters">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="kccov-filter-grid">
+      <div class="kccov-filter-field">
+        <label>Account No. or Name</label>
+        <input type="text" id="slippageSearchInput" class="dash-select" placeholder="Search…" value="${esc(slippageSearch)}" oninput="onSlippageSearchInput(this)">
+      </div>
+      <div class="kccov-filter-field">
+        <label>Month</label>
+        <select id="slippageMonthFilterSelect" class="dash-select" onchange="setSlippageMonthFilter(this.value)">${monthOptions}</select>
+      </div>
+      <div class="kccov-filter-field">
+        <label>NPA Date</label>
+        <select id="slippageDateFilterSelect" class="dash-select" onchange="setSlippageDateFilter(this.value)">${dateOptions}</select>
+      </div>
+      <div class="kccov-filter-field">
+        <label>Scheme</label>
+        <select id="slippageSchemeFilterSelect" class="dash-select" onchange="setSlippageSchemeFilter(this.value)">${schemeOptions}</select>
+      </div>
+    </div>
+  </div>`;
+
   const heroRow = `<div class="hero-kpi-row">
-    ${heroKpiCard({ id:'slippageTotalAccounts', icon: ICON_ALERT_TRIANGLE, tint:'var(--tool-rose-soft)', color:'var(--tool-rose)', label:'Total Slipped This Cycle', fallback: rows.length.toLocaleString('en-IN'), sub:'account(s), across every upload so far' })}
+    ${heroKpiCard({ id:'slippageTotalAccounts', icon: ICON_ALERT_TRIANGLE, tint:'var(--tool-rose-soft)', color:'var(--tool-rose)', label:'Total Slipped This FY', fallback: rows.length.toLocaleString('en-IN'), sub:'account(s) matching the filters below' })}
     ${heroKpiCard({ id:'slippageTotalOs', icon: ICON_BANKNOTE, tint:'var(--tool-coral-soft)', color:'var(--tool-coral)', label:'Total Outstanding', fallback: fmtCr(totalOs), sub:'combined O/S of all accounts above' })}
   </div>`;
 
@@ -10533,13 +10619,16 @@ function renderSlippageBody(){
     <td class="tal">${esc(r[C.NPA_DT])||'—'}</td>
   </tr>`).join('');
 
-  el.innerHTML = heroRow +
+  const hasAnyFilter = !!(slippageDateFilter || slippageMonthFilter || slippageSchemeFilter || slippageSearch.trim());
+  const emptyMsg = hasAnyFilter ? 'No Slippage account matches these filters' : 'No Slippage data for your branch yet this FY';
+
+  el.innerHTML = toolbar + heroRow +
     `<div class="chart-card" style="margin-top:16px">
-      <div class="section-label">Accounts Slipped So Far This Cycle<span class="chart-sub">${rows.length.toLocaleString('en-IN')} account(s) · your branch · tap a row to open that borrower</span></div>
+      <div class="section-label">Accounts Slipped So Far This FY<span class="chart-sub">${rows.length.toLocaleString('en-IN')} account(s)${hasAnyFilter?' matching filters':''} · your branch · tap a row to open that borrower</span></div>
       <div class="dash-table-wrap acct-list-scroll">
         <table class="dash-table">
           <thead><tr><th>Account</th><th class="tal">Name</th><th>O/S</th><th>Category</th><th class="tal">NPA Date</th></tr></thead>
-          <tbody>${acctRowsHtml || emptyStateRowHtml(5, 'No Slippage data for your branch yet this cycle')}</tbody>
+          <tbody>${acctRowsHtml || emptyStateRowHtml(5, emptyMsg)}</tbody>
         </table>
       </div>
     </div>`;
